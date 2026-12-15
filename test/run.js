@@ -278,6 +278,72 @@ const cases = [
     }
   },
   {
+    name: 'o. Verification slider: Right moves the piece with a continuous drag, OK releases, Back undoes without sending',
+    async fn() {
+      const html = feedHtml() +
+        '<div class="TUXModal captcha-verify-container" role="dialog" style="position:fixed" data-rect="706,282,380,400">' +
+          '<div id="captcha-verify-container-main-page" data-rect="706,282,380,400">' +
+            '<button id="captcha_close_button" aria-label="Fechar" data-rect="1040,300,30,30">x</button>' +
+            '<div class="track" data-rect="730,560,330,40"><div draggable="true" data-rect="730,560,64,40">' +
+              '<button id="captcha_slide_button" class="secsdk-captcha-drag-icon" aria-disabled="true" data-rect="730,560,64,40">&gt;</button>' +
+            '</div></div>' +
+          '</div></div>';
+      const env = load(html, '/foryou');
+      try {
+        const ev = [];
+        ['mousedown', 'mousemove', 'mouseup'].forEach((t) => env.document.addEventListener(t, (e) => ev.push([t, e.clientX, e.clientY])));
+        await env.wait(700);
+        for (let i = 0; i < 4; i++) { env.key(39); await env.wait(60); }
+        await env.wait(300);
+        assert.ok(ev.length > 4 && ev[0][0] === 'mousedown', 'drag starts with mousedown: ' + JSON.stringify(ev.slice(0, 2)));
+        assert.ok(!ev.some((x) => x[0] === 'mouseup'), 'no release before OK');
+        const x0 = ev[0][1], moves = ev.filter((x) => x[0] === 'mousemove');
+        const last = moves[moves.length - 1][1];
+        assert.ok(last - x0 > 10 && last - x0 <= 330 - 64 + 2, 'piece moved right inside the track: ' + (last - x0));
+        assert.ok(moves.length >= 8, 'movement is continuous, not a jump: ' + moves.length + ' moves');
+        const ys = moves.map((x) => x[2]);
+        assert.ok(Math.max.apply(null, ys) - Math.min.apply(null, ys) < 6, 'vertical wobble stays small');
+        env.key(13); await env.wait(400);
+        const up = ev.filter((x) => x[0] === 'mouseup');
+        assert.strictEqual(up.length, 1, 'OK releases once');
+        assert.ok(Math.abs(up[0][1] - last) < 3, 'released where the piece is');
+        // segunda tentativa: Voltar no meio desfaz (volta ao comeco antes de soltar)
+        ev.length = 0;
+        env.key(39); await env.wait(60); env.key(39); await env.wait(250);
+        env.key(10009); await env.wait(700);
+        const up2 = ev.filter((x) => x[0] === 'mouseup');
+        assert.strictEqual(up2.length, 1, 'Back releases once');
+        assert.ok(Math.abs(up2[0][1] - ev[0][1]) < 3, 'Back returns the piece to the start before releasing');
+        assert.ok(!env.document.getElementById('ttf-dlg'), 'Back during a drag does not open the exit dialog');
+      } finally {
+        env.close();
+      }
+    }
+  },
+  {
+    name: 'p. Auto-scroll on: Down skips a LIVE item in For You',
+    async fn() {
+      const html =
+        '<div id="column-list-container" data-rect="0,0,1920,1080">' +
+          '<article data-e2e="recommend-list-item-container" data-rect="0,0,1920,1080"><video></video></article>' +
+          '<article data-e2e="recommend-list-item-container" data-rect="0,1080,1920,1080"><video></video><span data-rect="40,1120,60,24">LIVE</span></article>' +
+          '<article data-e2e="recommend-list-item-container" data-rect="0,2160,1920,1080"><video></video></article>' +
+        '</div>';
+      let top = 0;
+      const env = load(html, '/foryou', (w) => {
+        w.localStorage.setItem('ttf.autoNext', 'true');
+        Object.defineProperty(w.document.getElementById('column-list-container'), 'scrollTop', { get: () => top, set: (v) => { top = v; }, configurable: true });
+      });
+      try {
+        await env.wait(700);
+        env.key(40); await env.wait(200);
+        assert.strictEqual(top, 2160, 'landed on the item after the live (scrollTop ' + top + ')');
+      } finally {
+        env.close();
+      }
+    }
+  },
+  {
     name: 'l. Birthday combobox in the login modal: OK opens it, arrows pick an option, Back closes only the list',
     async fn() {
       const html = feedHtml() +

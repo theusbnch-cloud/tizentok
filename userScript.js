@@ -10,6 +10,103 @@
   // O TikTok usa recursos que o navegador das TVs Tizen 6.5 (Chromium 85) nao tem: sem eles a verificacao
   // do TikTok quebra ("e.at is not a function") e as janelas dele nao montam (seletor :not() composto).
   // So entra o que faltar: nas TVs novas nada muda.
+  // ---------- CSS logico no Chromium 85 (Tizen 6.5) ----------
+  // inset, inset-inline-end, padding-inline, margin-block... so existem a partir do Chromium 87: no 85 a regra
+  // inteira some e o TikTok desmonta (coluna de curtidas em cima da descricao, conteudo por baixo da barra).
+  // Aqui elas viram left/right/top/bottom (as paginas em portugues sao da esquerda para a direita).
+  var LOGICAL_RE = /(^|[{;\s])(inset(?:-inline|-block)?(?:-start|-end)?|margin-inline|margin-block|padding-inline|padding-block)\s*:\s*([^;{}!]+?)\s*(!important)?\s*(?=;|}|$)/g;
+  function splitVals(v) {
+    var out = [], cur = '', d = 0;
+    for (var i = 0; i < v.length; i++) {
+      var c = v.charAt(i);
+      if (c === '(') d++; else if (c === ')') d--;
+      if (/\s/.test(c) && d === 0) { if (cur) { out.push(cur); cur = ''; } } else cur += c;
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  function physDecls(prop, val, imp) {
+    var v = splitVals(val), t = imp ? ' !important' : '', res = [];
+    function put(k, x) { res.push(k + ':' + x + t); }
+    var side = { 'inset-inline-start': 'left', 'inset-inline-end': 'right', 'inset-block-start': 'top', 'inset-block-end': 'bottom' };
+    if (side[prop]) put(side[prop], val);
+    else if (prop === 'inset') {
+      var a = v[0], b = v.length > 1 ? v[1] : a, c = v.length > 2 ? v[2] : a, dd = v.length > 3 ? v[3] : b;
+      put('top', a); put('right', b); put('bottom', c); put('left', dd);
+    } else if (prop === 'inset-inline' || prop === 'inset-block') {
+      var s0 = v[0], s1 = v.length > 1 ? v[1] : s0;
+      if (prop === 'inset-inline') { put('left', s0); put('right', s1); } else { put('top', s0); put('bottom', s1); }
+    } else {                                    // margin-inline, padding-block...
+      var base = prop.split('-')[0], e0 = v[0], e1 = v.length > 1 ? v[1] : e0;
+      if (/inline$/.test(prop)) { put(base + '-left', e0); put(base + '-right', e1); } else { put(base + '-top', e0); put(base + '-bottom', e1); }
+    }
+    return res.join(';');
+  }
+  function logicalCss(txt) {
+    if (txt.indexOf('inset') < 0 && txt.indexOf('-inline') < 0 && txt.indexOf('-block') < 0) return txt;
+    return txt.replace(LOGICAL_RE, function (all, pre, prop, val, imp) { return pre + physDecls(prop, val, imp); });
+  }
+  // so as regras que usam CSS logico, ja convertidas (para folhas de outro dominio, que nao da para reescrever no lugar)
+  function logicalOnly(txt) {
+    var out = '', i = 0, n = txt.length;
+    while (i < n) {
+      var open = txt.indexOf('{', i);
+      if (open < 0) break;
+      var head = txt.slice(i, open).replace(/^[\s;}]+/, '');
+      var d = 1, j = open + 1;
+      for (; j < n && d; j++) { var ch = txt.charAt(j); if (ch === '{') d++; else if (ch === '}') d--; }
+      var body = txt.slice(open + 1, j - 1);
+      if (/^@(media|supports)/.test(head)) { var inner = logicalOnly(body); if (inner) out += head + '{' + inner + '}'; }
+      else if (head.charAt(0) !== '@') {
+        var decl = [], m; LOGICAL_RE.lastIndex = 0;
+        while ((m = LOGICAL_RE.exec(body))) decl.push(physDecls(m[2], m[3], m[4]));
+        if (decl.length) out += head + '{' + decl.join(';') + '}';
+      }
+      i = j;
+    }
+    return out;
+  }
+  var logicalOn = false;
+  function logicalShim() {
+    try { logicalOn = !!(window.CSS && CSS.supports && !CSS.supports('inset', '0') && window.CSSStyleSheet); } catch (e) { logicalOn = false; }
+    if (!logicalOn) return;
+    var P = CSSStyleSheet.prototype, ins = P.insertRule;      // o TikTok (emotion) poe as regras por aqui
+    P.insertRule = function (rule, idx) {
+      if (typeof rule === 'string') { try { rule = logicalCss(rule); } catch (e) { /* fica como veio */ } }
+      return arguments.length > 1 ? ins.call(this, rule, idx) : ins.call(this, rule);
+    };
+    logicalTags();
+  }
+  // <style> com texto (vindos prontos do servidor) e <link> de outro dominio: revisados a cada pouco
+  function logicalTags() {
+    if (!logicalOn || !document.querySelectorAll) return;
+    var st = document.querySelectorAll('style'), i;
+    for (i = 0; i < st.length; i++) {
+      var el = st[i], t = el.textContent || '';
+      if (el.id === 'ttf-css' || el.getAttribute('data-ttf-logic') || el.__ttfLen === t.length) continue;
+      var nt = logicalCss(t);
+      if (nt !== t) el.textContent = nt;
+      el.__ttfLen = (el.textContent || '').length;
+    }
+    var ln = document.querySelectorAll('link[rel="stylesheet"][href]');
+    for (i = 0; i < ln.length; i++) logicalLink(ln[i]);
+  }
+  function logicalLink(link) {
+    if (link.__ttfLogic || !window.XMLHttpRequest) return;
+    link.__ttfLogic = 1;
+    var x = new XMLHttpRequest();
+    x.open('GET', link.href, true);
+    x.onload = function () {
+      if (x.status !== 200 || !x.responseText) return;
+      var add = logicalOnly(x.responseText);
+      if (!add) return;
+      var s2 = document.createElement('style');
+      s2.setAttribute('data-ttf-logic', '1');
+      s2.textContent = add;
+      if (link.parentNode) link.parentNode.insertBefore(s2, link.nextSibling);   // logo depois da folha original: mesma ordem de prioridade
+    };
+    try { x.send(); } catch (e) { /* sem acesso */ }
+  }
   function compat() {
     if (window.__ttfCompat) return;
     window.__ttfCompat = true;
@@ -27,6 +124,7 @@
     def(String.prototype, 'at', function (n) { return at.call(String(this), n); });
     if (window.Int8Array && Object.getPrototypeOf) def(Object.getPrototypeOf(Int8Array.prototype), 'at', at);
 
+    logicalShim();
     var complexNot = true;
     try { document.createDocumentFragment().querySelector(':not(a b)'); } catch (e) { complexNot = false; }
     if (complexNot) return;
@@ -63,8 +161,11 @@
   if (window.__ttFluido) return;
   window.__ttFluido = true;
 
-  var VERSION = '3.4.1';
+  var VERSION = '3.5.0';
   var T = { s: window.performance.now() };   // marcos da abertura, em ms desde o inicio da navegacao
+  // Tela de abertura so ao abrir o app: busca, perfil e recarregar mostram so as bolinhas de carregamento
+  var COLD = true;
+  try { COLD = !sessionStorage.getItem('ttf.boot'); } catch (e) { /* sem storage */ }
   var HOLD_MS = 600;       // segurar OK abre o menu
   var REPEAT_MS = 140;     // intervalo minimo entre trocas com a seta segurada
   var SLIDE_MS = 170;
@@ -142,9 +243,22 @@
       '-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:none!important}' +
     '#ttf-nav *,#ttf-menu *,#ttf-search *,#ttf-ctl *,#ttf-dlg *,#ttf-diag *,#ttf-read *,#ttf-ring{transition:none!important}' +
     'html,body{cursor:none!important;background:#000!important}' +
-    '[data-e2e="anchoring-description-layer"],[data-e2e="anchoring-engagement-vertical"]{zoom:1.35}' +
-    '#ttf-ring{position:fixed;display:none;z-index:2147483646;border:5px solid #fff;border-radius:14px;pointer-events:none;box-sizing:border-box;' +
-      'box-shadow:0 0 0 4px #000!important}' +       // borda escura por fora: o anel aparece tambem sobre fundo branco
+    '[data-e2e="anchoring-description-layer"]{transform:scale(1.3);transform-origin:0 100%}' +
+    // o TikTok prende a coluna com inset-inline-end, que o Chromium 85 (Tizen 6.5) nao conhece: ela caia em cima da descricao
+    '[data-e2e="anchoring-engagement-vertical"]{transform:scale(1.3);transform-origin:100% 100%;left:auto!important;right:20px!important}' +
+    '#ttf-ring{position:fixed;display:none;z-index:2147483646;border:5px solid #fe2c55;border-radius:14px;pointer-events:none;box-sizing:border-box;' +
+      'box-shadow:0 0 0 3px rgba(0,0,0,.85)!important}' +   // vermelho do TikTok, com contorno escuro para aparecer sobre fundo claro
+    // o player do TikTok tem barra de progresso e botoes proprios que piscam por baixo dos nossos: no feed, so os nossos
+    'html[data-ttf="feed"] [data-e2e="anchoring-playback-chrome"]{visibility:hidden!important}' +
+    // animacao de "guia"/carregamento do TikTok que fica girando no meio da tela
+    '[class*="DivGuideContainer"]{display:none!important}' +
+    // carregando: as duas bolinhas do TikTok (azul e vermelha se cruzando), so enquanto falta o conteudo
+    '#ttf-load{position:fixed;z-index:2147483643;left:50%;top:50%;width:76px;height:30px;margin:-15px 0 0 -38px;display:none;pointer-events:none}' +
+    'html[data-ttf="grid"] #ttf-load,html[data-feedrail="1"] #ttf-load{margin-left:14px}' +
+    '#ttf-load i{position:absolute;top:2px;left:0;width:26px;height:26px;border-radius:50%;background:#25f4ee;animation:ttfa .7s ease-in-out infinite alternate!important}' +
+    '#ttf-load i+i{left:auto;right:0;background:#fe2c55;animation-name:ttfb!important}' +
+    '@keyframes ttfa{0%{transform:translateX(0);z-index:1}100%{transform:translateX(50px);z-index:2}}' +
+    '@keyframes ttfb{0%{transform:translateX(0);z-index:2}100%{transform:translateX(-50px);z-index:1}}' +
     '#ttf-nav{position:fixed;z-index:2147483645;left:0;top:0;bottom:0;width:104px;display:block;overflow:hidden;' +
       'background:#000;border-right:1px solid #222;color:#fff;font:600 26px/1 sans-serif;box-sizing:border-box}' +
     '#ttf-nav .logo{position:absolute;left:0;right:0;top:28px;height:44px;text-align:center}' +
@@ -160,11 +274,13 @@
     '#ttf-nav.open .it.on{background:#fff;color:#000}' +
     'html[data-ttf="login"] #ttf-nav:not(.open),html[data-ttf="viewer"] #ttf-nav:not(.open),' +
     'html[data-ttf="feed"][data-feedrail="0"] #ttf-nav:not(.open){display:none}' +
-    '#ttf-search{position:fixed;z-index:2147483644;left:0;top:0;right:0;bottom:0;background:#000;color:#fff;font:600 30px/1.3 sans-serif}' +
+    'html[data-rail="full"] #ttf-search{left:260px}' +
+    'html[data-ttf="feed"][data-feedrail="0"] #ttf-search,html[data-ttf="viewer"] #ttf-search,html[data-ttf="login"] #ttf-search{left:0}' +
+    '#ttf-search{position:fixed;z-index:2147483644;left:104px;top:0;right:0;bottom:0;background:#000;color:#fff;font:600 30px/1.3 sans-serif}' +
     '#ttf-search .bx{position:absolute;left:0;top:0;right:0;bottom:0;padding:80px 110px;box-sizing:border-box}' +
     '#ttf-search input{display:block;width:100%;height:92px;box-sizing:border-box;padding:0 36px;border:4px solid #333;border-radius:46px;' +
       'background:#1c1c1c;color:#fff;font:600 34px sans-serif;outline:none}' +
-    '#ttf-search input.on,#ttf-search input:focus{border-color:#fff}' +
+    '#ttf-search input.on,#ttf-search input:focus{border-color:#fe2c55}' +
     '#ttf-search p{margin:0 0 10px 36px;color:#999;font-size:24px}' +
     '#ttf-search .r{padding:20px 36px;border-radius:16px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}' +
     '#ttf-search .r.on{background:#fff;color:#000}' +
@@ -182,9 +298,9 @@
     '#ttf-menu{right:60px;top:50%;transform:translateY(-50%);width:480px;background:#161616;border-radius:20px;padding:14px}' +
     '#ttf-menu div{padding:14px 24px;border-radius:12px}#ttf-menu div.on{background:#fff;color:#000}' +
     // tela de abertura
-    'html:not([data-ready])::before{content:"TikTizen";position:fixed;z-index:2147483647;left:0;top:0;right:0;bottom:0;' +
+    'html[data-cold]:not([data-ready])::before{content:"TikTizen";position:fixed;z-index:2147483647;left:0;top:0;right:0;bottom:0;' +
       'background:#000;color:#fff;font:700 72px/100vh sans-serif;text-align:center;letter-spacing:2px}' +
-    'html:not([data-ready])::after{content:"";position:fixed;z-index:2147483647;left:50%;top:50%;width:52px;height:52px;' +
+    'html[data-cold]:not([data-ready])::after{content:"";position:fixed;z-index:2147483647;left:50%;top:50%;width:52px;height:52px;' +
       'margin:80px 0 0 -32px;border:6px solid #333;border-top-color:#fe2c55;border-radius:50%;animation:ttfspin .8s linear infinite!important}' +
     '@keyframes ttfspin{to{transform:rotate(360deg)}}' +
     // controles do player
@@ -220,6 +336,7 @@
     '#ttf-search .rc{margin-left:830px;padding-top:30px}'
 
   function injectCss() {
+    if (COLD && document.documentElement && !document.documentElement.hasAttribute('data-cold')) document.documentElement.setAttribute('data-cold', '1');
     var parent = document.head || document.documentElement;
     if (!parent || document.getElementById('ttf-css')) return;
     var s = document.createElement('style');
@@ -281,7 +398,7 @@
     return m ? m[1] : '';
   }
   function preconnect(url) {
-    if (preconnectCount >= 6 || !document.head) return;
+    if (preconnectCount >= 10 || !document.head) return;
     var orig = originOf(url);
     if (!orig || preconnected[orig]) return;
     preconnected[orig] = 1;
@@ -351,6 +468,7 @@
     var items = getItems(l);
     if (!items.length) { fallbackGo(dir); return; }
     var i = nearest(l, items) + dir;
+    if (autoNext) { var skip = 0; while (i >= 0 && i < items.length && skip < 6 && isLive(items[i])) { i += dir; skip++; } }   // sem lives na rolagem automatica
     if (i < 0) { toast('Este é o primeiro vídeo'); return; }
     if (i >= items.length) { waitMore(l, items.length); return; }
     stopWaiting();
@@ -575,6 +693,11 @@
     var rec = { v: v, all: all };
     apply(rec);
     records.push(rec);
+    if (preconnectCount < 10) {                 // a lista chega antes do video: a conexao ja fica pronta quando ele tocar
+      var pick = (v.bitrateInfo && v.bitrateInfo[0]) || all[0], ul = pick && pick.PlayAddr && pick.PlayAddr.UrlList;
+      if (ul && ul[0]) preconnect(ul[0]);
+      if (typeof v.cover === 'string') preconnect(v.cover);
+    }
     if (records.length > 60) records.shift();  // nao acumula memoria em sessoes longas
     return true;
   }
@@ -771,7 +894,7 @@
   window.__ttf = { version: VERSION, diag: function () { try { return diagText(); } catch (e) { return 'erro: ' + e.message; } },
     state: function () { return { mode: mode(), modal: (modal(), modalKind), focus: focusEl ? (focusEl.textContent || focusEl.tagName).slice(0, 40) : '', focusHref: focusEl && focusEl.getAttribute ? focusEl.getAttribute('href') || '' : '',
       targets: (function () { var m = modal(); return m ? modalTargets(m).map(function (e) { return (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 30); }) : []; })(),
-      nav: navOpen(), menu: !!menuEl, ctl: ctlFull, dlg: !!dlgEl, search: !!searchEl, errors: errors, errLog: errLog.slice(), lastMs: lastMs.slice(), infoMs: infoMs.slice(), resumes: resumes, workAvg: workN ? workSum / workN : 0, workMax: workMax, T: T }; } };
+      nav: navOpen(), menu: !!menuEl, ctl: ctlFull, dlg: !!dlgEl, search: !!searchEl, errors: errors, errLog: errLog.slice(), lastMs: lastMs.slice(), infoMs: infoMs.slice(), resumes: resumes, spaWay: spaWay, load: !!loadEl && loadEl.style.display === 'block', workAvg: workN ? workSum / workN : 0, workMax: workMax, workParts: (function () { var o = {}; for (var k in parts) o[k] = Math.round(parts[k]); return o; })(), T: T }; } };
 
   var readEl = null, readBox = null;
   function openRead() {
@@ -820,6 +943,14 @@
     ['Ler descrição', openRead],
     ['Voltar 5 s', function () { seek(-1); }],
     [subsLabel, toggleSubs, 1],
+    [function () { return 'Tema: ' + (theme === 'dark' ? 'escuro' : 'do TikTok'); }, function () {
+      theme = theme === 'dark' ? 'site' : 'dark'; save('theme', theme);
+      if (theme === 'dark') { applyTheme(); toast('Tema escuro'); }
+      else {
+        try { var c = '; path=/; domain=.tiktok.com; max-age=0'; document.cookie = 'tiktok_webapp_theme=x' + c; document.cookie = 'tiktok_webapp_theme_source=x' + c; } catch (e) {}
+        toast('Tema do TikTok: vale ao recarregar', 2500);
+      }
+    }],
     [function () { return 'Rolagem automática: ' + (autoNext ? 'ligada' : 'desligada'); }, function () {
       toggleAuto();
     }, 1],
@@ -897,11 +1028,34 @@
       var g = src.cloneNode(true);
       g.setAttribute('class', c);
       g.removeAttribute('width'); g.removeAttribute('height'); g.removeAttribute('style');
-      if (c === 'lm') vb[2] = String(Math.round(vb[3] * 0.92));
+      if (c === 'lm') vb[2] = String(Math.round(vb[3] * 0.7));
       g.setAttribute('viewBox', vb.join(' '));
+      g.setAttribute('fill', '#fff');
+      Array.prototype.forEach.call(g.querySelectorAll('[fill]'), function (e) {
+        if (/^(#000|#000000|black|#161823|#121212|currentColor)$/i.test(e.getAttribute('fill'))) e.setAttribute('fill', '#fff');
+      });
       navEl.firstChild.appendChild(g);
     });
     logoDone = true;
+  }
+  // O TikTok segue o tema da TV (claro na maioria): na TV o escuro cansa menos e combina com a barra
+  var theme = load('theme', 'dark'), themeCookie = false;
+  function applyTheme() {
+    if (theme !== 'dark') return;
+    var r = document.documentElement;
+    if (!r) return;
+    if (r.getAttribute('data-theme') !== 'dark') r.setAttribute('data-theme', 'dark');
+    if (r.getAttribute('data-tux-color-scheme') !== 'dark') r.setAttribute('data-tux-color-scheme', 'dark');
+    if (!themeCookie) {                           // proxima abertura ja vem escura do servidor
+      themeCookie = true;
+      try {
+        var c = '; path=/; domain=.tiktok.com; max-age=31536000';
+        if (!/tiktok_webapp_theme=dark/.test(document.cookie)) {
+          document.cookie = 'tiktok_webapp_theme=dark' + c; document.cookie = 'tiktok_webapp_theme_source=manual' + c;
+          if (COLD && !isReady && !load('themeReload', false) && /tiktok_webapp_theme=dark/.test(document.cookie)) { save('themeReload', true); location.reload(); }
+        }
+      } catch (e) { /* sem cookie */ }
+    }
   }
   var navEl = null, navPos = 1;
   function navOpen() { return !!navEl && navEl.className === 'open'; }
@@ -1040,7 +1194,42 @@
     recent = [q].concat(recent.filter(function (x) { return x.toLowerCase() !== q.toLowerCase(); })).slice(0, 6);
     save('recent', recent);
     closeSearch(false);
-    location.href = 'https://www.tiktok.com/search?q=' + encodeURIComponent(q);
+    spaGo('/search?q=' + encodeURIComponent(q), q);
+  }
+  // Troca de tela sem recarregar o TikTok (sem a tela de abertura e sem baixar o site de novo):
+  // 1) a caixa de busca do proprio TikTok, 2) o roteador dele via historico, 3) carregar a pagina
+  var spaWay = '';
+  function spaGo(path, q) {
+    var before = location.pathname + location.search;
+    function arrived() { return location.pathname + location.search !== before && /^\/search/.test(location.pathname) === /^\/search/.test(path); }
+    function rendered() { return !!$('[role="tab"]') || !!$('[data-e2e*="search"] a[href*="/video/"],[data-e2e*="search-"] img'); }
+    if (q) {
+      var inp = $('input[data-e2e="search-user-input"]') || $('form[data-e2e="search-box"] input') || $('input[type="search"]');
+      if (inp) {
+        try {
+          var set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          set.call(inp, q);
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+          var f = inp.closest('form');
+          if (f && f.requestSubmit) f.requestSubmit();
+          else if (f) f.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        } catch (e) { noteErr(e, 'busca'); }
+      }
+    }
+    setTimeout(function () {
+      if (arrived()) { spaWay = 'caixa'; return; }
+      try {
+        history.pushState(history.state, '', path);
+        var ev;
+        try { ev = new PopStateEvent('popstate', { state: history.state }); } catch (e1) { ev = document.createEvent('Event'); ev.initEvent('popstate', true, true); }
+        window.dispatchEvent(ev);
+      } catch (e) { location.href = 'https://www.tiktok.com' + path; return; }
+      setTimeout(function () {
+        if (rendered() && mode() === 'grid') { spaWay = 'historico'; return; }
+        spaWay = 'recarregar';
+        location.href = 'https://www.tiktok.com' + path;
+      }, 2500);
+    }, q ? 900 : 0);
   }
   function typeKey(v) {
     if (v === '\n') { runSearch(searchInput.value); return; }
@@ -1091,7 +1280,7 @@
     placeRing();
   }
   var gridCache = null, gridAt = 0;
-  window.addEventListener('scroll', function () { gridCache = null; if (focusEl) placeRing(); }, true);
+  window.addEventListener('scroll', function () { if (focusEl) placeRing(); }, true);   // a lista vale por um instante mesmo rolando
 
   function spatial(list, dir) {
     var a = focusEl.getBoundingClientRect(), best = null, bestS = Infinity;
@@ -1115,11 +1304,13 @@
 
   // lista de alvos guardada por um instante: varias setas seguidas nao medem a pagina inteira de novo
   function gridTargets() {
-    if (gridCache && now() - gridAt < 700) return gridCache;
-    var vh = window.innerHeight;
-    gridCache = $$('a[href],button,[role="tab"],[role="button"]').filter(function (e) {
+    if (gridCache && now() - gridAt < 1200) return gridCache;
+    var vh = window.innerHeight, root = $('main') || document;
+    var all = $$('a[href],button,[role="tab"],[role="button"]', root);
+    if (all.length < 3 && root !== document) all = $$('a[href],button,[role="tab"],[role="button"]');
+    gridCache = all.filter(function (e) {
       var r = e.getBoundingClientRect();
-      if (r.width < 24 || r.height < 18 || r.bottom < -vh || r.top > vh * 2) return false;
+      if (r.width < 24 || r.height < 18 || r.bottom < -vh * 1.5 || r.top > vh * 2.5) return false;
       return !e.disabled && !e.closest('[class*="SideNav"],#ttf-nav,#ttf-ctl');
     });
     gridAt = now();
@@ -1150,7 +1341,7 @@
 
   // ---------- modais e login ----------
   var OUR_UI = '#ttf-nav,#ttf-menu,#ttf-search,#ttf-ctl,#ttf-dlg,#ttf-perf,#ttf-diag,#ttf-read';
-  var CAPTCHA_SEL = '#captcha-verify-container,#captcha_container,.captcha_verify_container,[class*="captcha_verify"],[class*="secsdk-captcha"],[id*="captcha"][class*="container"]';
+  var CAPTCHA_SEL = '#captcha-verify-container,#captcha-verify-container-main-page,[class*="captcha-verify-container"],#captcha_container,.captcha_verify_container,[class*="captcha_verify"],[class*="secsdk-captcha"],[id*="captcha"][class*="container"]';
   var LOGIN_SEL = '#loginModalContentContainer,[data-e2e="login-modal"]';
   var GENERIC_SEL = '[role="dialog"],[aria-modal="true"],.TUXModal,[class*="TUXModal"],[class*="DivModalContainer"],[data-e2e="share-modal"],[data-e2e="follow-info-popup"]';
   var COMMENT_SEL = '[class*="DivCommentListContainer"],[data-e2e="comment-list"]';
@@ -1223,7 +1414,10 @@
       var f = lastShown('iframe[src*="captcha"]');
       if (f && f.parentElement && !f.parentElement.closest(OUR_UI)) m = f.parentElement;
     }
-    if (m) return setModal(m, 'captcha');
+    if (m) {                                     // o seletor tambem pega pecas de dentro (o botao de arrastar): vale a janela inteira
+      var box = m.closest('[role="dialog"],.TUXModal,[class*="TUXModal"],[aria-modal="true"],[class*="captcha-verify-container"],#captcha-verify-container');
+      return setModal(box && !box.closest(OUR_UI) ? box : m, 'captcha');
+    }
     m = lastShown(LOGIN_SEL, 200, 150);
     if (m) return setModal(m, 'login');
     m = lastShown(GENERIC_SEL, 60, 40, true);
@@ -1316,6 +1510,8 @@
     return c || null;
   }
   function preferredTarget(m, list) {
+    var sb = slideBtn(m);
+    if (sb) return sb;                           // verificacao: o foco vai direto para a peca de arrastar
     var l = list || modalTargets(m);
     if (!l.length) return null;
     if (modalKind === 'loginpage') {
@@ -1363,8 +1559,69 @@
     clearModal();
     placeRing();
   }
+  // ---------- verificacao (arrastar a peca) pelo controle ----------
+  // A pessoa escolhe a posicao com < >; o arraste sai continuo e com a pequena variacao de uma mao de verdade.
+  var SLIDE_SEL = '#captcha_slide_button,.secsdk-captcha-drag-icon,[class*="captcha-drag"],[class*="captcha_slide"]';
+  var drag = null;
+  function slideBtn(m) { var b = $(SLIDE_SEL, m || document); return b && shown(b) ? b : null; }
+  function jitter(a) { return (Math.random() * 2 - 1) * a; }
+  function pointer(type, el, x, y, down) {
+    var o = { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y,
+      button: 0, buttons: down ? 1 : 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, pressure: down ? 0.5 : 0 };
+    try { if (window.PointerEvent) el.dispatchEvent(new PointerEvent('pointer' + type, o)); } catch (e) { /* sem PointerEvent */ }
+    try { el.dispatchEvent(new MouseEvent('mouse' + type, o)); } catch (e2) { /* sem MouseEvent */ }
+  }
+  function dragStart(btn) {
+    var r = btn.getBoundingClientRect(), wrap = btn.closest('[draggable]') || btn, track = wrap.parentElement || wrap;
+    var tr = track.getBoundingClientRect();
+    drag = { el: btn, x0: r.left + r.width * (0.4 + Math.random() * 0.2), y0: r.top + r.height * (0.4 + Math.random() * 0.2),
+      x: 0, target: 0, max: Math.max(0, tr.width - r.width), step: 6, lastKey: 0, timer: null };
+    pointer('over', btn, drag.x0, drag.y0, false);
+    pointer('down', btn, drag.x0, drag.y0, true);
+  }
+  function dragTo(x, done) {
+    if (!drag) return;
+    clearTimeout(drag.timer);
+    var from = drag.x, n = 4 + Math.round(Math.abs(x - from) / 8), k = 0, d = drag;
+    (function stepMove() {
+      if (drag !== d) return;
+      k++;
+      var p = k / n, e = 1 - Math.pow(1 - p, 2);            // comeca rapido e assenta no fim
+      var cx = k === n ? x : from + (x - from) * e + jitter(0.6);
+      d.x = cx;
+      pointer('move', d.el, d.x0 + cx, d.y0 + jitter(1.2), true);
+      if (k < n) d.timer = setTimeout(stepMove, 12 + Math.random() * 10);
+      else { d.x = x; if (done) done(); }
+    })();
+  }
+  function dragEnd(cancel) {
+    if (!drag) return;
+    var d = drag;
+    function up() { pointer('up', d.el, d.x0 + d.x, d.y0 + jitter(0.8), false); if (drag === d) drag = null; clearModal(); }
+    if (cancel) dragTo(0, function () { setTimeout(up, 60); });
+    else setTimeout(up, 80 + Math.random() * 70);          // uma pausa curta antes de soltar, como quem confere o encaixe
+  }
+  function slideKey(m, name) {
+    var btn = slideBtn(m);
+    if (!btn) { drag = null; return false; }
+    if (name === 'left' || name === 'right') {
+      if (focusEl !== btn) setFocus(btn);
+      if (!drag || drag.el !== btn) { dragStart(btn); toast('◄ ► encaixe a peça   ·   OK solta   ·   Voltar desfaz', 3500); }
+      drag.step = now() - drag.lastKey < 260 ? Math.min(26, drag.step + 4) : 5;   // segurar a seta acelera
+      drag.lastKey = now();
+      drag.target = Math.max(0, Math.min(drag.max, drag.target + (name === 'right' ? drag.step : -drag.step)));
+      dragTo(drag.target);
+      return true;
+    }
+    if (name === 'ok' && focusEl === btn) {
+      if (drag) dragEnd(false); else toast('Use ◄ ► para arrastar a peça e OK para soltar', 3000);
+      return true;
+    }
+    return false;
+  }
   function modalKey(m, name) {
     modalMoved = true;
+    if (slideKey(m, name)) return;
     var l = modalTargets(m);
     if (name === 'ok') {
       if (!focusEl || !inModal(m, focusEl)) { setFocus(preferredTarget(m, l)); return; }   // nunca clica atras do modal
@@ -1381,7 +1638,7 @@
       if (name === 'up' || name === 'down') scrollModal(m, name);
       return;
     }
-    if (!focusEl || l.indexOf(focusEl) < 0) { setFocus(preferredTarget(m, l)); return; }
+    if (!focusEl || (l.indexOf(focusEl) < 0 && focusEl !== slideBtn(m))) { setFocus(preferredTarget(m, l)); return; }
     var t = spatial(l, name);
     if (t) setFocus(t);
     else if (name === 'up' || name === 'down') scrollModal(m, name);
@@ -1410,6 +1667,7 @@
   }
   var backStuck = null, backStuckAt = 0, skipTried = null, skipAt = 0;
   function modalBack(m) {
+    if (drag) { dragEnd(true); return; }         // no meio do arraste: Voltar desfaz, sem enviar
     // segundo Voltar no mesmo aviso que nao fechou: sempre ha uma saida
     if (backStuck === m && now() - backStuckAt < 4000 && !loginPage()) {
       backStuck = null;
@@ -1422,10 +1680,11 @@
     }
     if (loginPage()) { location.href = 'https://www.tiktok.com/foryou'; return; }
     if (modalKind === 'captcha') {
-      openDialog('O TikTok pediu uma verificação', [
+      var cx = $$('#captcha_close_button,' + MODAL_CLOSE, m).filter(shown)[0];
+      openDialog('O TikTok pediu uma verificação', (slideBtn(m) ? [['Resolver com o controle', function () { setFocus(slideBtn(m)); }]] : []).concat(cx ? [['Fechar a verificação', function () { hit(cx); clearModal(); }]] : []).concat([
         ['Recarregar', function () { location.reload(); }],
         ['Voltar ao início', function () { location.href = 'https://www.tiktok.com/foryou'; }]
-      ], 0);
+      ]), 0);
       return;
     }
     var ol = modalKind !== 'cookie' && openList(m);
@@ -1549,7 +1808,7 @@
     ['more', 'Opções', function () { closeCtl(); openMenu(); }]
   ];
   var ctlEl = null, ctlFill = null, ctlTime = null, ctlTrack = null, ctlBtns = [], ctlPlay = null, ctlSound = null, ctlFull = false, ctlPos = 0, ctlTimer = null;
-  var barUntil = 0, barPinned = false;
+  var barUntil = 0, barPinned = false, lastDur = 0, lastDurV = null;
   function ctlIndex(k) { for (var i = 0; i < CTL.length; i++) if (CTL[i][0] === k) return i; return -1; }
   function buildCtl() {
     ctlEl = document.createElement('div'); ctlEl.id = 'ttf-ctl';
@@ -1601,7 +1860,9 @@
     if (!ctlFull && !barOn) { hideCtl(); return; }
     md = md || mode();
     if ((md !== 'feed' && md !== 'viewer') || menuEl || searchEl || dlgEl || diagEl || readEl || navOpen() || !document.body) { ctlFull = false; hideCtl(); return; }
-    var v = currentVideo(), hasT = !!v && isFinite(v.duration) && v.duration > 0;
+    var v = currentVideo(), dur = v && isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+    if (dur) { lastDur = dur; lastDurV = v; } else if (v && v === lastDurV) dur = lastDur;   // TV: a duracao some por um instante na volta do loop
+    var hasT = !!v && dur > 0;
     if (barPinned && v && !v.paused) barPinned = false;
     if (!ctlFull && (!hasT || (!barPinned && now() >= barUntil))) { hideCtl(); return; }
     if (!ctlEl) buildCtl();
@@ -1609,9 +1870,9 @@
     var cls = ctlFull ? 'full' : 'bar';
     if (ctlEl.className !== cls) { ctlEl.className = cls; document.documentElement.setAttribute('data-ctl', cls); }
     ctlTrack.style.display = hasT ? '' : 'none';
-    var t = hasT ? clock(v.currentTime) + ' / ' + clock(v.duration) : '';
+    var t = hasT ? clock(v.currentTime) + ' / ' + clock(dur) : '';
     if (ctlTime.textContent !== t) ctlTime.textContent = t;
-    if (hasT) ctlFill.style.transform = 'scaleX(' + Math.min(1, v.currentTime / v.duration).toFixed(4) + ')';
+    if (hasT) { var sx = 'scaleX(' + Math.min(1, v.currentTime / dur).toFixed(3) + ')'; if (ctlFill.style.transform !== sx) ctlFill.style.transform = sx; }
     if (ctlFull) {
       var paused = !!v && v.paused;
       var muted = !!v && v.muted;
@@ -1765,11 +2026,28 @@
 
   window.addEventListener('blur', function () { okDown = false; if (okTimer) { clearTimeout(okTimer); okTimer = null; } });
 
+  // LIVE no Para voce: selo, link ou marcacao de live dentro do item
+  var LIVE_SEL = '[data-e2e*="live"],a[href*="/live"],[class*="LiveRoom"],[class*="LivePlayer"],[class*="LiveTag"],[class*="LiveBadge"],[class*="DivLive"]';
+  function isLive(it) {
+    if (!it) return false;
+    if (it.__ttfLiveAt && now() - it.__ttfLiveAt < 3000) return it.__ttfLive;
+    var r = !!$(LIVE_SEL, it);
+    if (!r) r = $$('span,div,p', it).some(function (e) { return !e.children.length && /^(LIVE|AO VIVO)$/.test(e.textContent.trim()); });
+    it.__ttfLive = r; it.__ttfLiveAt = now();
+    return r;
+  }
+  function liveTick(md) {
+    if (!autoNext || md !== 'feed' || now() - lastGo < 1500 || userPaused || modal()) return;
+    if (isLive(currentItem())) { lastGo = now(); go(1); }
+  }
+
   // ---------- avancar sozinho ----------
   // O TikTok repete o video em loop, entao "ended" quase nunca dispara: detecta a volta ao inicio
   var autoNext = load('autoNext', false), loopV = null, loopT = 0;
   function toggleAuto() {
     autoNext = !autoNext; save('autoNext', autoNext);
+    var cv = currentVideo();
+    if (!autoNext && cv && cv.__ttfLoop !== undefined) cv.loop = cv.__ttfLoop;   // desligou: o TikTok volta a repetir
     toast(autoNext ? 'Rolagem automática ligada: passa para o próximo ao terminar' : 'Rolagem automática desligada: o vídeo repete', 2500);
   }
   // post de fotos nao tem fim: com a rolagem automatica, passa depois de um tempo
@@ -1794,9 +2072,17 @@
     var v = e.target;
     if (!autoNext || !v || v.tagName !== 'VIDEO' || v.paused) return;
     var d = v.duration, t = v.currentTime;
-    if (v === loopV && isFinite(d) && d > 3 && loopT > d - 1.5 && t < 1) autoGo(v);
+    // a TV pode mandar poucas atualizacoes de tempo: vale "estava perto do fim e voltou para o comeco"
+    var near = Math.max(1.5, Math.min(4, d * 0.2));
+    if (v === loopV && isFinite(d) && d > 1.5 && loopT > d - near && t < Math.min(2.5, loopT - 1)) autoGo(v);
     else { loopV = v; loopT = t; }
   }, true);
+  // sem repetir, o video termina de verdade e o "ended" leva ao proximo (nao depende das atualizacoes de tempo)
+  function noLoop(v) {
+    if (!autoNext || !v || v.tagName !== 'VIDEO') return;
+    if (v.__ttfLoop === undefined) v.__ttfLoop = !!v.loop;
+    if (v.loop) v.loop = false;
+  }
   document.addEventListener('ended', function (e) { if (e.target && e.target.tagName === 'VIDEO') autoGo(e.target); }, true);
 
   // ---------- inicio ----------
@@ -1805,10 +2091,11 @@
     if (paths.length > 1 && paths[paths.length - 2] === p) paths.pop();
     else { paths.push(p); if (paths.length > 30) paths.shift(); }
   }
-  var workSum = 0, workN = 0, workMax = 0;
+  var workSum = 0, workN = 0, workMax = 0, parts = {}, lapT = 0;
+  function lap(n) { var t = now(), d = t - lapT; lapT = t; if (!(parts[n] >= d)) parts[n] = d; }   // pedaco mais caro de cada ciclo
   function tick() {
     if (document.hidden || !document.documentElement) return;
-    var t0 = now();
+    var t0 = now(); lapT = t0;
     try { work(); } catch (e) { noteErr(e, 'work'); }
     var d = now() - t0;
     workSum += d; workN++; if (d > workMax) workMax = d;
@@ -1817,15 +2104,19 @@
   var loadFallbackDone = false;
   function work() {
     injectCss();
+    applyTheme();
     if (!T.b && document.body) T.b = now();
     buildNav();
     var md = mode();
     rootAttrs(md);
     if (!logoDone) addLogo();
+    lap('base');
     var urlChanged = lastUrl !== location.pathname;
-    if (urlChanged) { lastUrl = location.pathname; trackPath(lastUrl); qrDone = null; retries = 0; gridMoved = false; clearModal(); }
+    if (urlChanged) { urlAt = now(); lastUrl = location.pathname; trackPath(lastUrl); qrDone = null; retries = 0; gridMoved = false; clearModal(); }
     paintNav();
+    lap('nav');
     var m = modal(md);
+    lap('modal');
     if (urlChanged && !m) setFocus(null);
     if (m) {
       openQr();
@@ -1849,9 +2140,11 @@
       lastModalEl = null;
       if (md === 'feed' && focusEl) setFocus(null);
     }
+    lap('foco-aviso');
     if (focusEl) placeRing();
     if (md === 'grid') autoRetry();
     paintCtl(md);
+    lap('ctl');
     if (!T.n && navEl && navEl.parentNode) T.n = now();
     if (!T.l && getList()) T.l = now();
     if (md === 'grid' && !navOpen() && !searchEl && !dlgEl && !diagEl && !readEl && !m) {
@@ -1859,7 +2152,8 @@
       var onTile = focusEl && alive(focusEl) && /\/(video|photo)\/|\/@/.test(focusEl.getAttribute('href') || '');
       if (!focusEl || !alive(focusEl) || (!gridMoved && !onTile)) { var f = firstTile(gridTargets()); if (f && f !== focusEl) setFocus(f); }
     }
-    if (!isReady && (m || (md === 'feed' ? T.l && now() - T.l > 2500 : document.readyState !== 'loading' && T.b && now() - T.b > 1500) || now() > 6000)) markReady();
+    lap('grade');
+    if (!isReady && (!COLD || m || (md === 'feed' ? T.l && now() - T.l > 2500 : document.readyState !== 'loading' && T.b && now() - T.b > 1500) || now() > 6000)) markReady();
     if (!loadFallbackDone && !dlgEl && !diagEl && !readEl &&
         (location.pathname === '/' || location.pathname === '/foryou' || location.pathname === '/following') &&
         now() - T.s > 15000 && !getList() && !$('video') && !m && !loginPage() && gridTargets().length < 3) {
@@ -1867,10 +2161,74 @@
       openDialog('O TikTok não carregou nesta TV', [['Recarregar', reload], ['Diagnóstico', openDiag], ['Fechar', null]], 0);
     }
     photoTick(md);
+    liveTick(md);
+    lap('foto-live');
+    paintLoad(md, m);
+    lap('bolinhas');
+    if (md === 'grid' && beat % 2 === 0) eagerGrid();
+    lap('miniaturas');
     if (beat % 2 === 1) keepPlaying();           // a cada 1 s
+    if (logicalOn && beat % 4 === 2) logicalTags();   // Chromium 85: folhas novas do TikTok
     if (++beat % 4 === 0) sample();             // a cada 2 s
     if (beat % 2 === 0) { paintPerf(); paintDiag(); }
   }
+  // ---------- carregando ----------
+  var loadEl = null, loadSince = 0, loadDone = '', urlAt = 0;
+  function gridHasContent() {
+    var root = $('main') || document, imgs = $$('img', root), vh = window.innerHeight, n = 0;
+    for (var i = 0; i < imgs.length && n < 2; i++) {
+      var im = imgs[i];
+      if (!im.complete || !im.naturalWidth) continue;
+      var r = im.getBoundingClientRect();
+      if (r.width >= 90 && r.bottom > 0 && r.top < vh) n++;
+    }
+    if (n >= 2) return true;
+    // pagina sem imagens (lista de texto, "nenhum resultado"): vale se nao ha esqueleto carregando
+    return !imgs.length && !$('[class*="Skeleton"],[class*="skeleton"]', root) && $$('a[href],button', root).length > 4;
+  }
+  function needLoad(md, m) {
+    if (!isReady || m || menuEl || searchEl || dlgEl || diagEl || readEl || navOpen()) return false;
+    if (md === 'grid') {
+      if (loadDone === location.href) return false;
+      if (gridHasContent() || now() - urlAt > 12000) { loadDone = location.href; return false; }
+      return true;
+    }
+    if (md === 'feed' || md === 'viewer') {
+      var v = currentVideo();
+      if (!v) return md === 'feed' ? !getList() : false;
+      return !userPaused && !v.error && v.readyState < 3 && !(v.paused && v.readyState >= 2);
+    }
+    return false;
+  }
+  function paintLoad(md, m) {
+    var need = needLoad(md, m);
+    if (need && !loadSince) loadSince = now();
+    if (!need) loadSince = 0;
+    var show = need && now() - loadSince > 350;     // carregamento rapido nem pisca
+    if (show && !loadEl && document.body) {
+      loadEl = document.createElement('div'); loadEl.id = 'ttf-load';
+      loadEl.appendChild(document.createElement('i')); loadEl.appendChild(document.createElement('i'));
+    }
+    if (!loadEl) return;
+    if (show && !loadEl.parentNode) document.body.appendChild(loadEl);
+    var d = show ? 'block' : 'none';
+    if (loadEl.style.display !== d) loadEl.style.display = d;
+  }
+  // grade (busca, perfil...): as miniaturas das proximas linhas carregam antes de chegar nelas
+  function eagerGrid() {
+    var imgs = $$('img', $('main') || document), vh = window.innerHeight;
+    for (var i = 0; i < imgs.length; i++) {
+      var im = imgs[i];
+      if (im.getAttribute('data-ttf-e')) continue;
+      var r = im.getBoundingClientRect();
+      if (r.top > vh * 3 || r.bottom < -vh) continue;
+      if (im.loading === 'lazy' || im.getAttribute('loading') === 'lazy') im.loading = 'eager';
+      im.decoding = 'async';
+      im.setAttribute('data-ttf-e', '1');
+      if (r.top < vh) preconnect(im.currentSrc || im.src);
+    }
+  }
+
   // "Algo deu errado": tenta de novo sozinho, no maximo 3 vezes e cada vez mais espacado
   var beat = 0, retries = 0, retryAt = 0;
   function autoRetry() {
@@ -1913,6 +2271,7 @@
   function keepPlaying() {                       // o TikTok troca o elemento do video: confere o atual tambem
     var v = currentVideo();
     if (!v) return;
+    if (mode() === 'feed') noLoop(v);
     if (TIZEN && !v.paused && mode() === 'feed') {
       // na TV so um video toca: outro tocando escondido disputa o decodificador com o da tela
       var vs = $$('video');
@@ -1955,6 +2314,7 @@
     if (isReady || !document.documentElement) return;
     isReady = true;
     document.documentElement.setAttribute('data-ready', '1');
+    try { sessionStorage.setItem('ttf.boot', '1'); } catch (e0) { /* sem storage */ }
     var first = false;
     try { first = !sessionStorage.getItem('ttf.hi'); sessionStorage.setItem('ttf.hi', '1'); } catch (e) { /* sem storage */ }
     if (first) toast('TikTizen ' + VERSION + '\n▲▼ trocar   ·   OK controles   ·   ◄ ou Voltar: menu', 4500);
@@ -1993,7 +2353,16 @@
     });
     early.observe(document, { childList: true, subtree: true });
   }
-  setInterval(tick, 500);
+  // o ciclo roda no comeco de um quadro: as medidas que ele le (posicao dos itens) saem do mesmo calculo de
+  // layout que a tela ja ia fazer, em vez de forcar um calculo extra no meio do trabalho do TikTok
+  var tickWait = 0;
+  setInterval(function () {
+    if (!window.requestAnimationFrame) { tick(); return; }
+    if (tickWait && now() - tickWait < 400) return;
+    var my = tickWait = now();
+    requestAnimationFrame(function () { if (tickWait === my) { tickWait = 0; tick(); } });
+    setTimeout(function () { if (tickWait === my) { tickWait = 0; tick(); } }, 350);   // quadro atrasado demais: roda assim mesmo
+  }, 500);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tick);
   else tick();
 })();

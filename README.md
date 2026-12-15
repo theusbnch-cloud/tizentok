@@ -24,7 +24,9 @@ Diferença proposital em relação aos apps de vídeo: ▲ / ▼ trocam de víde
 
 ## Abertura
 
-O TizenBrew injeta o módulo assim que a página é criada: o visual entra montado o quanto antes, uma tela de abertura esconde o site carregando aos pedaços e sai assim que o primeiro vídeo toca (no máximo 6 s). O painel de desempenho mostra quanto cada etapa levou (linha **Abertura**).
+O TizenBrew injeta o módulo assim que a página é criada: o visual entra montado o quanto antes, uma tela de abertura esconde o site carregando aos pedaços e sai assim que o primeiro vídeo toca (no máximo 6 s). A tela de abertura aparece só ao abrir o app: busca, perfil e as outras telas trocam sem ela, e enquanto as miniaturas ou o vídeo não chegam aparecem as duas bolinhas (azul e vermelha) do TikTok. O painel de desempenho mostra quanto cada etapa levou (linha **Abertura**).
+
+O app abre sempre no tema escuro (o tema claro do TikTok na TV deixava as miniaturas brancas enquanto carregavam); para usar o tema escolhido no TikTok, veja **Tema** nas Opções.
 
 Obs.: a opção `evaluateScriptOnDocumentStart` do TizenBrew não é usada de propósito: na versão atual dele, o módulo não abre com ela ligada.
 
@@ -32,7 +34,8 @@ Obs.: a opção `evaluateScriptOnDocumentStart` do TizenBrew não é usada de pr
 
 - **Curtir**, **Ver perfil do autor**, **Ler descrição** (texto completo do vídeo), **Voltar 5 s**
 - **Legendas:** liga/desliga, quando o vídeo tiver
-- **Rolagem automática:** passa para o próximo vídeo sozinho quando o atual termina (desligada, o vídeo repete como no TikTok). Também no botão **Auto** dos controles. Posts de foto passam depois de 9 s
+- **Tema:** escuro (padrão) ou o do TikTok
+- **Rolagem automática:** passa para o próximo vídeo sozinho quando o atual termina (desligada, o vídeo repete como no TikTok). Também no botão **Auto** dos controles. Posts de foto passam depois de 9 s. Com ela ligada, as LIVEs do Para você são puladas
 - **Animação:** automática (desliga sozinha se a TV não der conta), ligada ou desligada
 - **Qualidade:** automática, economia ou padrão do TikTok
 - **Barra no vídeo:** visível ou escondida
@@ -54,11 +57,13 @@ Ao atualizar o módulo, o que foi aprendido sobre a TV (limite de qualidade, ani
 
 Qualquer janela que o TikTok abre por cima (login, aniversário, termos, cookies, interesses, comentários, compartilhar, denúncia, lista de seguidores, verificação) recebe o foco sozinha: as setas andam só dentro dela e o Voltar fecha.
 
-Sem conta, o TikTok pede login de tempos em tempos. Voltar = **Pular**; depois ele pede a data de nascimento (OK abre Mês/Dia/Ano, ▲▼ escolhem, OK confirma, ► vai para o próximo campo) e os termos. Para entrar na conta, use **Entrar** na barra lateral: abre a página inteira do QR code (no simulador de TV ela carrega; o QR dentro da janelinha do TikTok podia ficar girando para sempre). Se o Pular não responder, o segundo Voltar esconde o aviso de login. Na verificação (captcha), que não dá para resolver com o controle, o Voltar oferece recarregar ou voltar ao início. Se o TikTok não carregar em 15 s, aparece um aviso com Recarregar e Diagnóstico.
+Sem conta, o TikTok pede login de tempos em tempos. Voltar = **Pular**; depois ele pede a data de nascimento (OK abre Mês/Dia/Ano, ▲▼ escolhem, OK confirma, ► vai para o próximo campo) e os termos. Para entrar na conta, use **Entrar** na barra lateral: abre a página inteira do QR code (no simulador de TV ela carrega; o QR dentro da janelinha do TikTok podia ficar girando para sempre). Se o Pular não responder, o segundo Voltar esconde o aviso de login. Na verificação de arrastar a peça (captcha), ◄ ► arrastam a peça (segurar acelera, o movimento tem a pequena variação de uma mão), OK solta e Voltar desfaz; o Voltar fora do arraste oferece **Resolver com o controle**, **Fechar a verificação**, **Recarregar** ou **Voltar ao início**. Quem decide se a verificação passou é o TikTok: se ele recusar, Recarregar costuma trazer outra. Se o TikTok não carregar em 15 s, aparece um aviso com Recarregar e Diagnóstico.
 
 ## Velocidade
 
-O avatar e as imagens começam a carregar antes de você chegar neles, e a TV já abre a conexão com os servidores de vídeo e imagem do TikTok. Na TV o módulo **não** força o carregamento do próximo vídeo: as TVs Samsung costumam ter um decodificador de vídeo só, e outro vídeo carregando fazia o atual pausar logo depois de começar.
+O avatar e as imagens começam a carregar antes de você chegar neles, e a TV já abre a conexão com os servidores de vídeo e imagem do TikTok. Nas grades (busca, perfil, Explorar) as miniaturas das próximas três telas carregam antes de você rolar até elas. A busca é feita pela própria caixa de pesquisa do TikTok, sem recarregar a página, e o ciclo do módulo roda no começo de cada quadro da tela, para não fazer a TV recalcular a página duas vezes.
+
+Nas TVs com Tizen 6.5 (Chromium 85), o módulo traduz para o navegador antigo as regras de layout novas que o TikTok usa (`inset`, `padding-inline`…): sem isso, a coluna de curtidas caía em cima da descrição e partes da página iam para baixo da barra lateral. Na TV o módulo **não** força o carregamento do próximo vídeo: as TVs Samsung costumam ter um decodificador de vídeo só, e outro vídeo carregando fazia o atual pausar logo depois de começar.
 
 Se o vídeo pausar sem você ter pedido, o módulo volta a tocar sozinho (a pausa pelo botão Play continua valendo). Se a TV barrar o som automático, ele toca sem som e avisa. A linha **Pausas retomadas** do painel de desempenho conta quantas vezes isso aconteceu, e a linha **Módulo** mostra quanto o TikTizen gasta da TV por ciclo. O painel de desempenho mostra em **Info do vídeo** quanto tempo o curtir e o avatar levam para aparecer depois que o vídeo começa.
 

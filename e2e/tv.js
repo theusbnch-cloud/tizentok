@@ -79,6 +79,10 @@ async function main() {
   await cdp.send('Network.enable');
   await cdp.send('Network.setUserAgentOverride', { userAgent: UA, acceptLanguage: 'pt-BR,pt;q=0.9' });
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU });
+  // a TV da foto do usuario abre o TikTok no tema claro: o simulador tambem (--escuro para o outro)
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: arg('escuro', false) ? 'dark' : 'light' }] }).catch(() => {});
+  // a TV mostra a pagina em 1920x1080; a janela do Windows pode sair menor (barra de tarefas, escala): fixa por emulacao
+  { const wh = String(arg('tela', '1920x1080')).split('x').map(Number); await cdp.send('Emulation.setDeviceMetricsOverride', { width: wh[0], height: wh[1], deviceScaleFactor: 1920 / wh[0], mobile: false }); }
   // rede de uma TV no Wi-Fi: 25 Mbit/s, 40 ms
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: 25e6 / 8, uploadThroughput: 5e6 / 8 });
 
@@ -198,12 +202,25 @@ async function main() {
     return { readyMs: ready, playingMs: playing };
   });
   await step('feed-parado-8s', async () => { await sleep(8000); });
+  await step('barra-cheia', async () => {        // Voltar abre a barra; ▲▲ chega em Expandir; OK
+    await key('back'); await sleep(300); await key('up'); await key('up'); await sleep(200); await key('ok'); await sleep(1500);
+    return page.evaluate(() => document.documentElement.getAttribute('data-rail'));
+  });
   await step('sonda-modal', async () => page.evaluate(() => Array.prototype.map.call(document.querySelectorAll('[class*="TUXModal"]:not([class*="TUXModal-"]),[class*="TUXModal-wrapper"]'), function (m) {
     var chain = [], e = m;
     while (e && e !== document.body) { var cs = getComputedStyle(e); chain.push(String(e.className).replace(/css-\w+-\w+--/g, '').slice(0, 40) + ' op=' + cs.opacity + ' vis=' + cs.visibility + ' disp=' + cs.display + ' pe=' + cs.pointerEvents + ' tf=' + cs.transform.slice(0, 30) + (e.getAttribute('aria-hidden') ? ' ah=' + e.getAttribute('aria-hidden') : '') + (e.getAttribute('data-transition-status') ? ' ts=' + e.getAttribute('data-transition-status') : '')); e = e.parentElement; }
     var r = m.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return { txt: m.textContent.slice(0, 40), rect: [r.left, r.top, r.width, r.height].map(Math.round), topEl: at ? String(at.className).slice(0, 50) : null, inside: !!(at && m.contains(at)), chain: chain };
   })));
+  // --sonda arquivo.js: roda o codigo na pagina e guarda o resultado (para investigar o DOM do TikTok)
+  if (arg('sonda', '')) {
+    const code = fs.readFileSync(path.resolve(String(arg('sonda'))), 'utf8');
+    const times = Number(arg('sonda-vezes', 1));
+    for (let i = 0; i < times; i++) {
+      await step('sonda-' + i, async () => page.evaluate(code), true);
+      if (i < times - 1) { await key('down'); await sleep(2500); }
+    }
+  }
   const s0 = report.steps[report.steps.length - 1];
   if (s0 && s0.state.ttf && s0.state.ttf.modal) find('modal detectado sem nada na tela? kind=' + s0.state.ttf.modal + ' dialogs=' + JSON.stringify(s0.state.dialogs));
 
@@ -366,7 +383,129 @@ async function main() {
 
   await step('busca-abrir', async () => { await key('yellow'); await sleep(500); });
   await step('busca-digitar', async () => { await typeText('gatos'); await sleep(300); });
-  await step('busca-enviar', async () => { await key('down'); for (let i = 0; i < 6; i++) await key('down'); await key('right'); await key('right'); await key('right'); await key('right'); await key('ok'); await sleep(5000); });
+  const railCheck = () => page.evaluate(async () => {
+    var nav = document.getElementById('ttf-nav'); if (!nav) return [];
+    var html = document.documentElement, was = html.getAttribute('data-rail'), out = [];
+    var ph = document.querySelector('[class*="DivSideNavPlaceholderContainer"]');
+    for (var rail of ['compact', 'full']) {
+      html.setAttribute('data-rail', rail);
+      await new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
+      var w = nav.getBoundingClientRect().right;
+      Array.prototype.forEach.call(document.querySelectorAll('body *'), function (e) {
+        if (out.length > 8 || e.closest('#ttf-nav,#ttf-menu,#ttf-search,#ttf-ctl,#ttf-dlg,#ttf-perf,#ttf-diag,#ttf-read,#ttf-toast,#ttf-ring,#ttf-load,[role="dialog"],[class*="TUXModal"],[class*="SideNav"]')) return;
+        var leaf = e.tagName === 'IMG' || e.tagName === 'INPUT' || (!e.children.length && (e.textContent || '').trim());
+        if (!leaf) return;
+        var r = e.getBoundingClientRect();
+        if (r.width < 4 || r.height < 4 || r.left >= w - 2 || r.right <= 0 || r.bottom <= 0 || r.top >= innerHeight) return;
+        var cs = getComputedStyle(e); if (cs.visibility === 'hidden' || cs.opacity === '0') return;
+        out.push(rail + ':' + (e.tagName === 'IMG' ? 'IMG' : (e.textContent || e.placeholder || e.tagName).trim().slice(0, 24)) + '@' + Math.round(r.left) + '<' + Math.round(w));
+      });
+    }
+    if (was) html.setAttribute('data-rail', was);
+    if (out.length) out.push('placeholder=' + (ph ? Math.round(ph.getBoundingClientRect().width) : 'nao'));
+    return out;
+  });
+  await step('busca-enviar', async () => {
+    await key('down'); for (let i = 0; i < 6; i++) await key('down'); await key('right'); await key('right'); await key('right'); await key('right');
+    // mede na pagina: tela de abertura, recarregou?, quando chegam as miniaturas
+    await page.evaluate(() => { window.__sb = { t0: performance.now(), nav: performance.getEntriesByType('navigation').length }; window.__sbMark = 1; });
+    await key('ok');
+    const t0 = Date.now(); let res = null, splash = false, loader = false, seq = null;
+    for (let k = 0; k < 60; k++) {
+      await sleep(250);
+      const r = await page.evaluate(() => {
+        var imgs = Array.prototype.filter.call(document.querySelectorAll('main img'), function (im) { var b = im.getBoundingClientRect(); return im.complete && im.naturalWidth && b.width >= 90 && b.bottom > 0 && b.top < innerHeight; });
+        var cold = document.documentElement.hasAttribute('data-cold') && !document.documentElement.hasAttribute('data-ready');
+        var ld = document.getElementById('ttf-load');
+        var st = window.__ttf && window.__ttf.state();
+        return { path: location.pathname, imgs: imgs.length, kept: !!window.__sbMark, cold: cold, load: !!ld && ld.style.display === 'block', md: st && st.mode, modal: st && st.modal };
+      }).catch(() => null);
+      if (!r) continue;
+      (seq = seq || []).push(r.path.slice(0, 7) + ':' + r.md + (r.modal ? '/' + r.modal : '') + ':' + r.imgs + (r.load ? '*' : ''));
+      if (r.cold) splash = true;
+      if (r.load) loader = true;
+      if (r.path === '/search' && r.imgs >= 4) { res = { ms: Date.now() - t0, recarregou: !r.kept }; break; }
+    }
+    const st = await state();
+    if (!res) find('busca: miniaturas nao chegaram em 15 s');
+    if (splash) find('busca: apareceu a tela de abertura');
+    if (res && res.recarregou) find('busca recarregou a pagina inteira (' + (st.ttf && st.ttf.spaWay) + ')');
+    const sob = await railCheck();
+    if (sob.length) find('busca: barra lateral cobre ' + JSON.stringify(sob));
+    return { miniaturas: res, splash, bolinhas: loader, via: st.ttf && st.ttf.spaWay, sobBarra: sob, seq: (seq || []).join(' ') };
+  });
+  await resolveModals('busca enviada');
+  // setas na grade: do aperto ate o anel ir para o novo lugar, medido na pagina
+  const gradeLatencia = async () => {
+    await sleep(1500);
+    const out = []; let detalhe = null;
+    for (const k of ['right', 'right', 'right', 'down', 'down', 'left', 'up', 'down']) {
+      await page.evaluate(() => {
+        var ring = document.getElementById('ttf-ring'); window.__lat = { t: performance.now(), ms: null, fila: null };
+        if (!window.__latK) { window.__latK = 1; window.addEventListener('keydown', function (e) { if (window.__lat && window.__lat.fila === null) { window.__lat.fila = Math.round(performance.now() - e.timeStamp); window.__lat.t = e.timeStamp; } }, true); }
+        if (!ring) return;
+        var ob = new MutationObserver(function () { if (window.__lat.ms === null) { window.__lat.ms = performance.now() - window.__lat.t; window.__lat.mod = Math.round(window.__lat.ms - window.__lat.fila); requestAnimationFrame(function () { window.__lat.frame = performance.now() - window.__lat.t; }); ob.disconnect(); } });
+        ob.observe(ring, { attributes: true, attributeFilter: ['style'] });
+        window.__lat.ob = ob;
+      });
+      await key(k); await sleep(450);
+      const l = await page.evaluate(() => { var l = window.__lat; if (l.ob) l.ob.disconnect(); return { tot: l.frame ? Math.round(l.frame) : (l.ms === null ? null : Math.round(l.ms)), fila: l.fila, mod: l.mod }; });
+      out.push(l.tot); (detalhe = detalhe || []).push(l.fila + '+' + l.mod);
+    }
+    const ok = out.filter((x) => x !== null).sort((a, b) => a - b);
+    const med = ok.length ? ok[Math.floor(ok.length / 2)] : null;
+    if (med === null) find('grade: o anel nao se moveu com as setas');
+    else if (med > 150) find('grade: setas lentas, mediana ' + med + ' ms');
+    // a barra lateral nao pode cobrir texto nem miniatura da pagina, compacta ou expandida
+    if (await page.evaluate(() => { var n = document.getElementById('ttf-nav'); return !!n && n.classList.contains('open'); })) { await key('right'); await sleep(400); }
+    const under = await railCheck();
+    if (under.length) find('barra lateral cobre: ' + JSON.stringify(under));
+    return { latencias: out, mediana: med, filaMaisModulo: detalhe, sobBarra: under };
+  };
+  await step('grade-latencia', gradeLatencia);
+  // grade aberta direto (Explorar nao pede login): tempo das miniaturas e setas
+  await step('explorar-abrir', async () => {
+    await page.goto(String(arg('grade-url', 'https://www.tiktok.com/explore')), { waitUntil: 'domcontentloaded', timeout: 60000 });
+    const t0 = Date.now(); let ms = null, seen = [], bol = 0, sp = false;
+    for (let k = 0; k < 80; k++) {
+      await sleep(250);
+      const q = await page.evaluate(() => { var ld = document.getElementById('ttf-load'), h = document.documentElement; return { n: Array.prototype.filter.call(document.querySelectorAll('img'), function (im) { var b = im.getBoundingClientRect(); return im.complete && im.naturalWidth && b.width >= 90 && b.bottom > 0 && b.top < innerHeight; }).length, ld: !!ld && ld.style.display === 'block', sp: h.hasAttribute('data-cold') && !h.hasAttribute('data-ready') }; }).catch(() => ({ n: 0 }));
+      const n = q.n; if (q.ld) bol = (bol || 0) + 1; if (q.sp) sp = true;
+      if (k % 4 === 3) seen.push(n);
+      if (n >= 6) { ms = Date.now() - t0; break; }
+    }
+    if (ms === null) find('explorar: miniaturas nao chegaram em 20 s (' + seen.join(',') + ')');
+    await sleep(800);
+    const fica = await page.evaluate(() => { var ld = document.getElementById('ttf-load'); return !!ld && ld.style.display === 'block'; });
+    if (fica) find('explorar: bolinhas continuam depois das miniaturas');
+    if (sp) find('explorar: apareceu a tela de abertura');
+    return { miniaturasMs: ms, porSegundo: seen, bolinhasAmostras: bol, bolinhasDepois: fica, abertura: sp };
+  });
+  await step('explorar-parado', async () => {      // tarefas longas da pagina parada na grade (comparar com --sem-modulo)
+    await page.evaluate(() => { window.__lt = []; });
+    if (arg('perfil-grade', false)) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 1000 }); await cdp.send('Profiler.start'); }
+    await sleep(12000);
+    if (arg('perfil-grade', false)) {
+      const { profile } = await cdp.send('Profiler.stop');
+      const byId = {}; profile.nodes.forEach((n) => { byId[n.id] = n; });
+      const self = {}, byUrl = {};
+      profile.samples.forEach((id, i) => { const f = byId[id].callFrame, d = (profile.timeDeltas[i] || 0) / 1000;
+        const k = (f.functionName || '(anon)') + ' ' + String(f.url).split('/').pop().slice(0, 40) + ':' + (f.lineNumber + 1); self[k] = (self[k] || 0) + d;
+        const u = String(f.url).split('/').pop().slice(0, 40) || f.functionName; byUrl[u] = (byUrl[u] || 0) + d; });
+      const top = (o, n) => Object.keys(o).sort((a, b) => o[b] - o[a]).slice(0, n).map((k) => k + ' ' + o[k].toFixed(0));
+      const par = {}; profile.nodes.forEach((n) => (n.children || []).forEach((c) => { par[c] = n; }));
+      const who = {};
+      profile.samples.forEach((id, i) => { const n = byId[id], f = n.callFrame; if (!/^(getClientRects|focus|getPropertyValue|appendChild|getBoundingClientRect|querySelectorAll)$/.test(f.functionName) || f.url) return;
+        let p = par[id], chain = []; while (p && chain.length < 3) { const pf = p.callFrame; if (pf.url) chain.push((pf.functionName || 'anon') + '@' + String(pf.url).split('/').pop().slice(0, 18) + ':' + (pf.lineNumber + 1)); p = par[p.id]; }
+        const k = f.functionName + ' <- ' + chain.join(' <- '); who[k] = (who[k] || 0) + (profile.timeDeltas[i] || 0) / 1000; });
+      console.log('QUEM CHAMA:\n  ' + top(who, 14).join('\n  '));
+      console.log('PERFIL GRADE por arquivo:\n  ' + top(byUrl, 12).join('\n  ') + '\nfuncoes:\n  ' + top(self, 25).join('\n  '));
+    }
+    return page.evaluate(() => { var a = window.__lt || []; return { n: a.length, somaMs: a.reduce(function (x, y) { return x + y; }, 0), maxMs: Math.max.apply(null, a.concat(0)) }; });
+  });
+  await resolveModals('explorar');
+  await step('explorar-latencia', gradeLatencia);
+  if (arg('sonda-grade', '')) await step('explorar-sonda', async () => page.evaluate(require('fs').readFileSync(arg('sonda-grade'), 'utf8')));
   await resolveModals('busca');
   await step('busca-resultado-ok', async () => { await sleep(4000); const f = ((await state()).ttf || {}).focus; await key('ok'); await sleep(5000); return { focoAntes: f }; });
   await step('video-aberto-baixo', async () => { await key('down'); await sleep(3000); });
