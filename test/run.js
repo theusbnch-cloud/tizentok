@@ -202,7 +202,7 @@ const cases = [
     }
   },
   {
-    name: 'g. Dialog without close button: Back sends our own Escape and does not open the rail',
+    name: 'g. Dialog without close button: Back sends one Escape; a second Back offers a way out',
     async fn() {
       const env = load(feedHtml() + '<div role="dialog" data-rect="600,300,700,400"><button data-rect="650,600,200,60">Ok</button></div>', '/foryou');
       try {
@@ -214,6 +214,11 @@ const cases = [
         assert.ok(esc >= 1, 'Escape must reach the page');
         const nav = env.document.getElementById('ttf-nav');
         assert.ok(!nav || !nav.classList.contains('open'), 'our Escape must not open #ttf-nav');
+        env.key(10009);                          // segundo Voltar: o aviso nao fechou, oferece saida
+        await env.wait(100);
+        const dlg = env.document.getElementById('ttf-dlg');
+        assert.ok(dlg && /não fecha/.test(dlg.textContent), 'second Back should offer a way out');
+        assert.strictEqual(dlg.querySelectorAll('.b').length, 3, 'three exits');
       } finally {
         env.close();
       }

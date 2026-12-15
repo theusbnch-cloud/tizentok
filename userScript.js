@@ -8,7 +8,7 @@
   if (window.__ttFluido) return;
   window.__ttFluido = true;
 
-  var VERSION = '3.2.1';
+  var VERSION = '3.3.0';
   var T = { s: window.performance.now() };   // marcos da abertura, em ms desde o inicio da navegacao
   var HOLD_MS = 600;       // segurar OK abre o menu
   var REPEAT_MS = 140;     // intervalo minimo entre trocas com a seta segurada
@@ -20,6 +20,13 @@
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
   function shown(el) { return !!el && el.getClientRects().length > 0; }
+  // clique que funciona tambem em <svg> (no Chromium antigo SVG nao tem .click())
+  function hit(el) {
+    if (!el) return;
+    if (typeof el.click === 'function') { el.click(); return; }
+    try { el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); }
+    catch (e) { var ev = document.createEvent('MouseEvents'); ev.initEvent('click', true, true); el.dispatchEvent(ev); }
+  }
   function alive(el) {
     if (!el) return false;
     if (typeof el.isConnected === 'boolean') return el.isConnected;
@@ -296,7 +303,7 @@
     (function watch() {
       var v = $('video', item), el = now() - t0;
       if (v && !v.paused && v.readyState >= 3) {
-        if (v.muted) v.muted = false;
+        if (v.muted && !userMuted) v.muted = false;
         lastMs.push(Math.round(el));
         if (lastMs.length > 20) lastMs.shift();
         return;
@@ -356,7 +363,7 @@
     var v = currentVideo();
     if (!v) return;
     if (play === undefined) play = v.paused;
-    if (play) { if (!v.paused) return; userPaused = false; v.muted = false; playIt(v); hideToast(); showBar(0); }
+    if (play) { if (!v.paused) return; userPaused = false; if (!userMuted) v.muted = false; playIt(v); hideToast(); showBar(0); }
     else { if (v.paused) return; userPaused = true; v.pause(); if (!ctlFull) toast('❚❚  Pausado', 900); showBar(-1); }
   }
   function seek(dir) {
@@ -367,7 +374,7 @@
       if (!ctlFull) { toast((dir > 0 ? '+' : '−') + SEEK_S + ' s', 700); showBar(2500); } else paintCtl();
     } else if (it) {                            // post de fotos
       var b = $(dir > 0 ? '[class*="RightArrow"]' : '[class*="LeftArrow"]', it);
-      if (b) (($('button', b)) || b).click();
+      if (b) hit($('button', b) || b);
     }
   }
   // procura primeiro dentro do video atual: no layout antigo cada video tem os proprios botoes
@@ -385,26 +392,28 @@
   function like() {
     var i = inCurrent(LIKE);
     if (!i) { toast('Curtir não disponível aqui'); return; }
-    (i.closest('button,[role="button"]') || i).click();
+    hit(i.closest('button,[role="button"]') || i);
     toast('♥', 700);
   }
   function openComments() {
     closeCtl();
     var c = inCurrent(COMMENT);
     if (!c) { toast('Este vídeo não tem comentários abertos'); return; }
-    (c.closest('button,[role="button"]') || c).click();
+    hit(c.closest('button,[role="button"]') || c);
     clearModal();
   }
   function openAuthor() {
     var it = inCurrent(AUTHOR);
     if (!it) { toast('Perfil não disponível aqui'); return; }
-    ($('a', it) || it.closest('a,button,[role="button"]') || it).click();
+    hit($('a', it) || it.closest('a,button,[role="button"]') || it);
   }
   function toggleMute() {
     var v = currentVideo();
     if (!v) { toast('Nenhum vídeo ativo'); return; }
     v.muted = !v.muted;
+    userMuted = v.muted;
   }
+  var userMuted = false;
   var subsOn = load('subs', false);
   function subTracks(v) {
     var out = [];
@@ -680,7 +689,8 @@
       '',
       'Erros (' + errors + '):' + (errLog.length ? '\n  ' + errLog.join('\n  ') : ' nenhum')
     ]);
-    diagEl.textContent = lines.join('\n');
+    var dt = lines.join('\n');
+    if (diagEl.textContent !== dt) diagEl.textContent = dt;
   }
 
   var readEl = null, readBox = null;
@@ -775,7 +785,7 @@
     m[1]();
     if (menuEl) paintMenu();
   }
-  function closeMenu() { if (menuEl) { menuEl.parentNode.removeChild(menuEl); menuEl = null; } }
+  function closeMenu() { if (menuEl) { if (menuEl.parentNode) menuEl.parentNode.removeChild(menuEl); menuEl = null; } }
 
   // ---------- menu lateral ----------
   // [chave, rotulo, data-e2e do link original, endereco, exige conta, icone]
@@ -939,7 +949,7 @@
   function closeSearch(resume) {
     if (!searchEl) return;
     searchInput.blur();
-    searchEl.parentNode.removeChild(searchEl);
+    if (searchEl.parentNode) searchEl.parentNode.removeChild(searchEl);
     searchEl = null;
     if (resume && mode() === 'feed') { var v = currentVideo(); if (v) playIt(v); }
   }
@@ -1043,7 +1053,7 @@
   }
   function gridKey(name) {
     var l = gridTargets();
-    if (name === 'ok') { if (focusEl) focusEl.click(); return; }
+    if (name === 'ok') { if (focusEl) hit(focusEl); return; }
     if (!focusEl || !alive(focusEl)) {
       if (name === 'left') { openNav(); return; }
       var first = firstTile(l) || l[0];
@@ -1077,7 +1087,11 @@
     for (var i = 0; i < list.length; i++) {
       var e = list[i];
       if (!shown(e) || e.closest(OUR_UI)) continue;
-      if (noPlayer && $('video,[data-e2e="browse-video"]', e)) continue;   // o proprio player (video aberto do perfil) nao e um modal
+      if (noPlayer && ($('video,[data-e2e="browse-video"],[data-e2e="browse-photo"]', e) ||
+          (mode() === 'viewer' && e.getBoundingClientRect().width > window.innerWidth * 0.8))) continue;   // o proprio player nao e um modal
+      var rr = e.getBoundingClientRect();
+      if (rr.width < 2 || rr.height < 2) continue;
+      if (window.getComputedStyle) { var cs = window.getComputedStyle(e); if (cs.visibility === 'hidden' || cs.opacity === '0') continue; }   // o proprio player (video aberto do perfil) nao e um modal
       if (minW) {
         var r = e.getBoundingClientRect();
         if (r.width < minW || r.height < minH) continue;
@@ -1099,7 +1113,7 @@
     m = lastShown(GENERIC_SEL, 60, 40, true);
     if (m) return setModal(m, 'generic');
     if ((md || mode()) === 'feed') {
-      m = lastShown(COMMENT_SEL);
+      m = lastShown(COMMENT_SEL, 120, 80);
       if (m) {
         var cm = m.closest('[class*="DivCommentContainer"],[class*="Drawer"],aside') || m;
         if (!cm.closest(OUR_UI)) return setModal(cm, 'comments');
@@ -1131,7 +1145,7 @@
     var qr = $$('[data-e2e="channel-item"]', m).filter(function (e) { return /qr/i.test(e.textContent); })[0];
     if (!qr) return;
     qrDone = m;
-    qr.click();
+    hit(qr);
     toast('Leia o QR code com a câmera do celular para entrar', 8000);
   }
   function modalTargets(m) {
@@ -1140,7 +1154,7 @@
       l = m.shadowRoot ? $$('button,[role="button"]', m.shadowRoot) : [];
     } else {
       l = $$(MODAL_TARGETS, m);
-      $$('div,a,span', m).forEach(function (e) {
+      if (m !== document.body) $$('div,a,span', m).forEach(function (e) {   // na pagina de login, o body inteiro seria caro demais
         if (!e.children.length && MODAL_TXT.test(e.textContent.trim()) && !e.closest('button,[role="button"]')) l.push(e);
       });
     }
@@ -1201,10 +1215,9 @@
   function modalKey(m, name) {
     var l = modalTargets(m);
     if (name === 'ok') {
-      if (focusEl && alive(focusEl)) {
-        if (focusEl.tagName === 'INPUT' || focusEl.tagName === 'TEXTAREA') focusEl.focus();
-        else { focusEl.click(); clearModal(); setTimeout(placeRing, 300); }
-      }
+      if (!focusEl || !inModal(m, focusEl)) { setFocus(preferredTarget(m, l)); return; }   // nunca clica atras do modal
+      if (focusEl.tagName === 'INPUT' || focusEl.tagName === 'TEXTAREA') focusEl.focus();
+      else { hit(focusEl); clearModal(); setTimeout(placeRing, 300); }
       return;
     }
     if (!l.length) {
@@ -1222,6 +1235,9 @@
     var ev;
     try {
       ev = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true });
+      if (ev.keyCode !== 27) {                  // o construtor ignora keyCode: o TikTok antigo le e.keyCode
+        try { Object.defineProperty(ev, 'keyCode', { get: function () { return 27; } }); Object.defineProperty(ev, 'which', { get: function () { return 27; } }); } catch (e1) {}
+      }
     } catch (e) {
       try {
         ev = document.createEvent('Event');
@@ -1235,7 +1251,18 @@
     try { target.dispatchEvent(ev); } catch (e3) {}
     ownEsc = false;
   }
+  var backStuck = null, backStuckAt = 0;
   function modalBack(m) {
+    // segundo Voltar no mesmo aviso que nao fechou: sempre ha uma saida
+    if (backStuck === m && now() - backStuckAt < 4000 && !loginPage()) {
+      backStuck = null;
+      openDialog('Este aviso do TikTok não fecha', [
+        ['Continuar aqui', null],
+        ['Voltar ao início', function () { location.href = 'https://www.tiktok.com/foryou'; }],
+        ['Recarregar', function () { location.reload(); }]
+      ], 0);
+      return;
+    }
     if (loginPage()) { location.href = 'https://www.tiktok.com/foryou'; return; }
     if (modalKind === 'captcha') {
       openDialog('O TikTok pediu uma verificação', [
@@ -1247,7 +1274,7 @@
     if (modalKind === 'cookie') {
       var bs = m.shadowRoot ? $$('button,[role="button"]', m.shadowRoot).filter(shown) : [];
       var dec = bs.filter(function (e) { return /recusar|decline/i.test(e.textContent); })[0] || bs[0];
-      if (dec) dec.click();
+      if (dec) hit(dec);
       clearModal();
       return;
     }
@@ -1257,14 +1284,15 @@
       if (!b || b === document.body || b === document.documentElement) continue;
       c = $$(MODAL_CLOSE, b).filter(function (e) { return shown(e) && !e.closest(OUR_UI); })[0] || null;
     }
-    if (c) (c.closest('button,[role="button"]') || c).click();
+    if (c) hit(c.closest('button,[role="button"]') || c);
     else sendEsc(m);                           // sobe ate o document: um Escape so, para nao fechar duas camadas
     clearModal();
     setTimeout(function () {
       clearModal();
       if (modal() !== m) return;
+      backStuck = m; backStuckAt = now();
       var skip = modalTargets(m).filter(function (e) { return SKIP_TXT.test(e.textContent.trim()); })[0];
-      if (skip) { skip.click(); clearModal(); }
+      if (skip) { hit(skip); clearModal(); }
       else if (modalKind === 'login') toast('O TikTok pede login aqui. Use o QR code.', 3000);
       else toast('Use OK para escolher uma opção', 2500);
     }, 350);
@@ -1284,7 +1312,7 @@
       var d = name === 'down';
       var b = $(d ? '[data-e2e="arrow-right"],[data-e2e="feed-navigation-next"],button[aria-label*="próximo"],button[aria-label*="next video"]'
                   : '[data-e2e="arrow-left"],[data-e2e="feed-navigation-prev"],button[aria-label*="anterior"],button[aria-label*="previous video"]');
-      if (b && !b.disabled && shown(b)) { closeCtl(); b.click(); return true; }
+      if (b && !b.disabled && shown(b)) { closeCtl(); hit(b); return true; }
       return false;
     }
     if (name === 'left') openNav();
@@ -1310,7 +1338,7 @@
     paintDialog();
   }
   function paintDialog() { $$('.b', dlgEl).forEach(function (d, i) { d.className = 'b' + (i === dlgPos ? ' on' : ''); }); }
-  function closeDialog() { if (dlgEl) { dlgEl.parentNode.removeChild(dlgEl); dlgEl = null; } }
+  function closeDialog() { if (dlgEl) { if (dlgEl.parentNode) dlgEl.parentNode.removeChild(dlgEl); dlgEl = null; } }
   function dialogKey(name) {
     if (name === 'left' || name === 'right') { dlgPos = Math.max(0, Math.min(dlgActs.length - 1, dlgPos + (name === 'right' ? 1 : -1))); paintDialog(); }
     else if (name === 'ok') { var f = dlgActs[dlgPos][1]; closeDialog(); if (f) f(); }
@@ -1486,7 +1514,7 @@
       case 'back':                              // sobe um nivel: tela anterior ou barra lateral
         if (md === 'viewer') {
           var x = $('[data-e2e="browse-close"]');
-          if (x) x.click(); else window.history.back();
+          if (x) hit(x); else window.history.back();
         } else if (md === 'grid' && paths.length > 1) window.history.back();
         else openNav();
     }
@@ -1495,7 +1523,7 @@
   function photoPrev() {
     var it = currentItem(), b = it && !$('video', it) && $('[class*="LeftArrow"]', it);
     if (!shown(b)) return false;
-    ($('button', b) || b).click();
+    hit($('button', b) || b);
     return true;
   }
   function stop(e) { e.preventDefault(); e.stopImmediatePropagation(); }
@@ -1522,6 +1550,8 @@
       if (name === 'back') { stop(e); return; }
     }
     if ((name === 'up' || name === 'down') && !dlgEl && !diagEl && !readEl && !menuEl && !searchEl && !navOpen() && mode() === 'viewer' && !modal()) {
+      if (e.repeat && now() - lastGo < REPEAT_MS) { stop(e); return; }   // segurar a seta nao pula varios videos
+      lastGo = now();
       if (!viewerKey(name)) return;             // sem botao: deixa a tecla chegar ao TikTok
       stop(e);
       return;
@@ -1664,7 +1694,7 @@
       if (now() - t0 >= 10000) { clearInterval(infoTimer); infoTimer = null; return true; }
       return false;
     }
-    if (!check()) infoTimer = setInterval(check, 100);
+    if (!check()) infoTimer = setInterval(check, 250);
   }
   // Tela de abertura: esconde o TikTok montando a pagina aos pedacos; sai quando o primeiro video toca
   var isReady = false;
@@ -1691,6 +1721,7 @@
     markReady();
     if (e.target && e.target.tagName === 'VIDEO') {
       var v = e.target, art = (v.closest && v.closest('article')) || null;
+      if (v !== currentVideo()) return;          // video de fundo/pre-carregado nao conta
       lastMuteV = v; lastMuted = v.muted;
       preconnect(v.currentSrc || v.src);
       preconnectAvatar(art);

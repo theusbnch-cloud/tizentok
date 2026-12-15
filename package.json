@@ -1,7 +1,7 @@
 {
   "name": "tiktizen",
   "appName": "TikTizen",
-  "version": "3.2.1",
+  "version": "3.3.0",
   "description": "TikTok em tela cheia para TVs Samsung, com troca de video imediata, busca, barra de progresso, avanco automatico e qualidade adaptativa (modulo TizenBrew).",
   "packageType": "mods",
   "websiteURL": "https://www.tiktok.com/foryou",

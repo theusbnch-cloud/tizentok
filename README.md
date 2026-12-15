@@ -7,13 +7,14 @@ A navegação segue o modelo dos apps de TV: barra lateral à esquerda, conteúd
 | Onde | Controle | Ação |
 |---|---|---|
 | Vídeo | ▲ / ▼ | Vídeo anterior / próximo |
-| Vídeo | OK | Mostra os controles (progresso, Pausar, −5 s, +5 s, Curtir, Perfil, Opções) |
+| Vídeo | OK | Mostra os controles (progresso, Pausar, −5 s, +5 s, Curtir, Comentários, Perfil, Som, Opções) |
 | Vídeo | ► | +5 s (ou próxima foto) |
 | Vídeo | ◄ ou Voltar | Abre a barra lateral |
 | Controles | ◄ / ► · OK · Voltar | Escolhe · aciona · fecha (somem sozinhos após 5 s, ficam se pausado) |
 | Barra lateral | ▲ / ▼ · OK · ► | Escolhe · abre · volta ao conteúdo |
 | Barra lateral | Voltar | Vai para Para você; já em Para você, pergunta se quer sair |
 | Busca e perfil | Setas · OK · Voltar | Move o foco · abre · tela anterior |
+| Avisos do TikTok (login, cookies, comentários, compartilhar, verificação…) | Setas · OK · Voltar | Move o foco dentro do aviso · escolhe · fecha (se o aviso não fechar, o segundo Voltar oferece Voltar ao início ou Recarregar) |
 | Qualquer lugar | Segurar OK ou Azul | Opções |
 | Qualquer lugar | Amarelo | Pesquisar (teclado na tela; OK no campo abre o teclado da TV) |
 | Qualquer lugar | Vermelho / Verde | Desempenho / curtir |
@@ -29,12 +30,14 @@ Obs.: a opção `evaluateScriptOnDocumentStart` do TizenBrew não é usada de pr
 
 ## Opções (segurar OK ou Azul)
 
-- **Curtir**, **Ver perfil do autor**, **Voltar 5 s**
+- **Curtir**, **Ver perfil do autor**, **Ler descrição** (texto completo do vídeo), **Voltar 5 s**
+- **Legendas:** liga/desliga, quando o vídeo tiver
 - **Ao terminar:** repetir o vídeo (padrão do TikTok) ou ir para o próximo sozinho
 - **Animação:** automática (desliga sozinha se a TV não der conta), ligada ou desligada
 - **Qualidade:** automática, economia ou padrão do TikTok
 - **Barra no vídeo:** visível ou escondida
 - **Desempenho:** abre/fecha o painel
+- **Diagnóstico:** tela com tudo o que o módulo procura na página (✓ achou / ✗ não achou), tempos e últimos erros. Se algo quebrar, uma foto dessa tela basta para corrigir
 - **Recarregar página**
 
 As opções que alternam ficam com o menu aberto e mostram o valor atual.
@@ -47,6 +50,14 @@ As opções que alternam ficam com o menu aberto e mostram o valor atual.
 
 Ao atualizar o módulo, o que foi aprendido sobre a TV (limite de qualidade, animação) é refeito do zero.
 
+## Avisos do TikTok
+
+Qualquer janela que o TikTok abre por cima (login, cookies, interesses, comentários, compartilhar, denúncia, lista de seguidores, verificação) recebe o foco sozinha: as setas andam só dentro dela e o Voltar fecha. No login, o QR code abre direto. Na verificação (captcha), que não dá para resolver com o controle, o Voltar oferece recarregar ou voltar ao início. Se o TikTok não carregar em 15 s, aparece um aviso com Recarregar e Diagnóstico.
+
+## Velocidade
+
+O avatar, as imagens e o próximo vídeo começam a carregar antes de você chegar neles, e a TV já abre a conexão com os servidores de vídeo e imagem do TikTok. O painel de desempenho mostra em **Info do vídeo** quanto tempo o curtir e o avatar levam para aparecer depois que o vídeo começa.
+
 ## Painel de desempenho
 
 Mostra resolução, fps, quadros perdidos, limite de qualidade, tempo médio de troca e erros. A linha **Listas ajustadas** conta quantas listas de vídeos o controle de qualidade conseguiu ajustar: se continuar em 0, o TikTok mudou a forma de entregar os vídeos e a qualidade está no padrão do site. A linha **Página** marca com ✗ o que o módulo não encontrou na página (lista, menu, curtir, autor), útil para descobrir o que quebrou quando o TikTok muda o site.
@@ -54,6 +65,12 @@ Mostra resolução, fps, quadros perdidos, limite de qualidade, tempo médio de 
 ## Instalação
 
 TizenBrew → gerenciador de módulos → Add GitHub Module → `theusbnch-cloud/tizentok`.
+
+Depois de uma atualização, feche o TizenBrew por completo (ou tire a TV da tomada por alguns segundos). A lista do TizenBrew pode mostrar a versão antiga por algumas horas por causa do cache do jsDelivr; a versão em uso aparece no painel de desempenho.
+
+## Desenvolvimento
+
+`cd test && npm install && npm test` confere que o `userScript.js` é ES5 puro (exigência do Chromium antigo da TV) e roda os testes de navegação numa página simulada (jsdom). O GitHub Actions roda o mesmo a cada envio e limpa o cache do jsDelivr quando a `main` muda.
 
 Projeto independente, sem vínculo com o TikTok ou a Samsung. Licença MIT. Inspirado em
 [Shazamzafar/tiktok-tizen](https://github.com/Shazamzafar/tiktok-tizen) (MIT).
