@@ -1,9 +1,10 @@
 {
   "private": true,
   "scripts": {
-    "test": "node run.js"
+    "test": "node es5.js && node run.js"
   },
   "devDependencies": {
+    "acorn": "^8.19.2",
     "jsdom": "^24.0.0"
   }
 }

@@ -17,9 +17,6 @@ jobs:
       - name: Syntax check (node --check)
         run: node --check userScript.js
 
-      - name: ES5 compliance check (acorn)
-        run: npx --yes acorn@8 --ecma5 --silent userScript.js
-
       - name: Check for forbidden ES2015+ syntax or methods
         run: |
           # Note: simple grep may false-positive if these patterns appear inside comments or string literals.
@@ -28,7 +25,7 @@ jobs:
             exit 1
           fi
 
-      - name: Run tests
+      - name: Run tests (ES5 parse + jsdom)
         run: cd test && npm install --no-audit --no-fund && npm test
 
   purge-cdn:
