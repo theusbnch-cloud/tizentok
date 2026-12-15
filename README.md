@@ -7,7 +7,7 @@ A navegação segue o modelo dos apps de TV: barra lateral à esquerda, conteúd
 | Onde | Controle | Ação |
 |---|---|---|
 | Vídeo | ▲ / ▼ | Vídeo anterior / próximo |
-| Vídeo | OK | Mostra os controles (progresso, Pausar, −5 s, +5 s, Curtir, Comentários, Perfil, Som, Opções) |
+| Vídeo | OK | Mostra os controles (progresso, Pausar, −5 s, +5 s, Curtir, Comentários, Perfil, Som, Auto, Opções) |
 | Vídeo | ► | +5 s (ou próxima foto) |
 | Vídeo | ◄ ou Voltar | Abre a barra lateral |
 | Controles | ◄ / ► · OK · Voltar | Escolhe · aciona · fecha (somem sozinhos após 5 s, ficam se pausado) |
@@ -32,7 +32,7 @@ Obs.: a opção `evaluateScriptOnDocumentStart` do TizenBrew não é usada de pr
 
 - **Curtir**, **Ver perfil do autor**, **Ler descrição** (texto completo do vídeo), **Voltar 5 s**
 - **Legendas:** liga/desliga, quando o vídeo tiver
-- **Ao terminar:** repetir o vídeo (padrão do TikTok) ou ir para o próximo sozinho
+- **Rolagem automática:** passa para o próximo vídeo sozinho quando o atual termina (desligada, o vídeo repete como no TikTok). Também no botão **Auto** dos controles. Posts de foto passam depois de 9 s
 - **Animação:** automática (desliga sozinha se a TV não der conta), ligada ou desligada
 - **Qualidade:** automática, economia ou padrão do TikTok
 - **Barra no vídeo:** visível ou escondida
@@ -52,7 +52,9 @@ Ao atualizar o módulo, o que foi aprendido sobre a TV (limite de qualidade, ani
 
 ## Avisos do TikTok
 
-Qualquer janela que o TikTok abre por cima (login, cookies, interesses, comentários, compartilhar, denúncia, lista de seguidores, verificação) recebe o foco sozinha: as setas andam só dentro dela e o Voltar fecha. No login, o QR code abre direto. Na verificação (captcha), que não dá para resolver com o controle, o Voltar oferece recarregar ou voltar ao início. Se o TikTok não carregar em 15 s, aparece um aviso com Recarregar e Diagnóstico.
+Qualquer janela que o TikTok abre por cima (login, aniversário, termos, cookies, interesses, comentários, compartilhar, denúncia, lista de seguidores, verificação) recebe o foco sozinha: as setas andam só dentro dela e o Voltar fecha.
+
+Sem conta, o TikTok pede login de tempos em tempos. Voltar = **Pular**; depois ele pede a data de nascimento (OK abre Mês/Dia/Ano, ▲▼ escolhem, OK confirma, ► vai para o próximo campo) e os termos. Para entrar na conta, use **Entrar** na barra lateral: abre a página do QR code, que carrega bem na TV (o QR dentro da janelinha do TikTok podia ficar girando para sempre). Na verificação (captcha), que não dá para resolver com o controle, o Voltar oferece recarregar ou voltar ao início. Se o TikTok não carregar em 15 s, aparece um aviso com Recarregar e Diagnóstico.
 
 ## Velocidade
 
@@ -69,6 +71,8 @@ TizenBrew → gerenciador de módulos → Add GitHub Module → `theusbnch-cloud
 Depois de uma atualização, feche o TizenBrew por completo (ou tire a TV da tomada por alguns segundos). A lista do TizenBrew pode mostrar a versão antiga por algumas horas por causa do cache do jsDelivr; a versão em uso aparece no painel de desempenho.
 
 ## Desenvolvimento
+
+`e2e/` tem um simulador de TV: roda o módulo no tiktok.com de verdade num Chromium 94 ou 85 com H.264 (o motor das TVs Tizen 7 e 6.5), aperta as teclas do controle e grava fotos e tempos de cada passo. Veja `e2e/README.md`.
 
 `cd test && npm install && npm test` confere que o `userScript.js` é ES5 puro (exigência do Chromium antigo da TV) e roda os testes de navegação numa página simulada (jsdom). O GitHub Actions roda o mesmo a cada envio e limpa o cache do jsDelivr quando a `main` muda.
 

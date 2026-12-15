@@ -78,7 +78,7 @@ const cases = [
     }
   },
   {
-    name: 'c. Login modal: auto-clicks QR item and Back clicks close button',
+    name: 'c. Login modal: QR is not auto-opened; Back clicks close button',
     async fn() {
       let qrClicked = false;
       let closeClicked = false;
@@ -100,7 +100,7 @@ const cases = [
 
       try {
         await env.wait(700);
-        assert.strictEqual(qrClicked, true, 'QR channel item should be clicked automatically');
+        assert.strictEqual(qrClicked, false, 'guest login modal must NOT auto-open the QR (it spins forever on the TV)');
         env.key(10009);
         assertWithKey(env, () => {
           assert.strictEqual(closeClicked, true, 'Back should click modal close button');
@@ -259,6 +259,39 @@ const cases = [
     }
   },
   {
+    name: 'l. Birthday combobox in the login modal: OK opens it, arrows pick an option, Back closes only the list',
+    async fn() {
+      const html = feedHtml() +
+        '<div id="loginModalContentContainer" style="position:fixed" data-rect="560,200,800,600">' +
+          '<div role="combobox" aria-expanded="false" data-rect="600,400,120,50">M\u00eas' +
+            '<div role="listbox" hidden data-rect="600,450,120,300"><div role="option" data-rect="600,450,120,40">Janeiro</div><div role="option" data-rect="600,490,120,40">Fevereiro</div></div>' +
+          '</div>' +
+          '<button data-rect="600,700,300,50" disabled>Avan\u00e7ar</button>' +
+        '</div>';
+      const env = load(html, '/foryou', (win) => {
+        const cb = win.document.querySelector('[role="combobox"]'), lb = win.document.querySelector('[role="listbox"]');
+        cb.addEventListener('click', () => { const open = cb.getAttribute('aria-expanded') === 'true'; cb.setAttribute('aria-expanded', open ? 'false' : 'true'); if (open) lb.setAttribute('hidden', ''); else lb.removeAttribute('hidden'); });
+        Array.from(win.document.querySelectorAll('[role="option"]')).forEach((o) => o.addEventListener('click', (e) => { e.stopPropagation(); win.__picked = o.textContent; cb.setAttribute('aria-expanded', 'false'); lb.setAttribute('hidden', ''); }));
+      });
+      try {
+        await env.wait(700);
+        env.key(13);                              // OK no Mes: abre
+        await env.wait(300);
+        assert.strictEqual(env.document.querySelector('[role="combobox"]').getAttribute('aria-expanded'), 'true', 'OK opens the list');
+        env.key(40); await env.wait(200);         // foco vai para as opcoes
+        env.key(40); await env.wait(200);
+        env.key(13); await env.wait(300);
+        assert.ok(/Janeiro|Fevereiro/.test(env.window.__picked || ''), 'an option was picked: ' + env.window.__picked);
+        env.key(13); await env.wait(300);         // reabre e fecha com Voltar
+        env.key(10009); await env.wait(300);
+        assert.strictEqual(env.document.querySelector('[role="combobox"]').getAttribute('aria-expanded'), 'false', 'Back closes only the list');
+        assert.ok(env.document.getElementById('loginModalContentContainer'), 'modal stays');
+      } finally {
+        env.close();
+      }
+    }
+  },
+  {
     name: 'i. Blue opens the options menu; Diagnóstico opens #ttf-diag; Back closes it',
     async fn() {
       const env = load(feedHtml(), '/foryou');
@@ -287,7 +320,7 @@ const cases = [
     }
   },
   {
-    name: 'j. OK opens 8 player controls; the Som button toggles mute',
+    name: 'j. OK opens 9 player controls; the Som button toggles mute',
     async fn() {
       const env = load(feedHtml(), '/foryou');
       try {
@@ -297,7 +330,7 @@ const cases = [
         const ctl = env.document.getElementById('ttf-ctl');
         assert.ok(ctl && ctl.className === 'full', '#ttf-ctl should open full');
         const btns = ctl.querySelectorAll('.b');
-        assert.strictEqual(btns.length, 8, 'eight buttons');
+        assert.strictEqual(btns.length, 9, 'nine buttons');
         const names = Array.from(btns).map((b) => b.textContent.trim());
         const si = names.findIndex((t) => /^(Som|Sem som)$/.test(t));
         assert.ok(si >= 0, 'sound button present: ' + names.join(' | '));

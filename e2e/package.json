@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "scripts": {
+    "tv": "node tv.js"
+  },
+  "devDependencies": {
+    "@puppeteer/browsers": "^2.13.2",
+    "puppeteer-core": "^22.15.0",
+    "puppeteer-core-legacy": "npm:puppeteer-core@^5.5.0"
+  }
+}
