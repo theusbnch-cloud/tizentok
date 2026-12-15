@@ -1109,7 +1109,7 @@
     if (n[0] === 'rail') { rail = rail === 'full' ? 'mini' : 'full'; save('rail', rail); closeNav(); rootAttrs(); paintNav(); realign(); return; }
     closeNav();
     setFocus(null);
-    if (n[0] === 'search') { openSearch(); return; }
+    if (n[0] === 'search') { closeNav(); setFocus(null); openSearch(); return; }   // a barra aberta (260 px) ficava por cima do teclado
     if (n[0] === 'login') { login(); return; }
     if (n[4] && loggedOut()) { toast('Entre na sua conta para ver ' + n[1], 3500); login(); return; }
     var a = $('[data-e2e="' + n[2] + '"]');
@@ -1380,6 +1380,9 @@
   }
   // O TikTok deixa janelas montadas e invisiveis (ex.: "Legendas" saindo, transparente): so vale a que esta mesmo por cima
   function onTop(e) {
+    // janela fechando: o TikTok marca a caixa de dentro e o fundo com --exiting (ex.: "Legendas" ficava montada e invisivel)
+    var wrap = e.closest && (e.closest('[class*="TUXModal-wrapper"]') || e.closest('[class*="TUXModal"]'));
+    if (wrap && wrap.querySelector('[class*="--exiting"],[data-transition-status^="exit"]')) return false;
     for (var i = 0, x = e; x && x !== document.body && i < 12; i++, x = x.parentElement) {
       var ts = x.getAttribute('data-transition-status');
       if (ts && /exit|clos/.test(ts)) return false;

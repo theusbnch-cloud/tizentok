@@ -202,6 +202,26 @@ async function main() {
     return { readyMs: ready, playingMs: playing };
   });
   await step('feed-parado-8s', async () => { await sleep(8000); });
+  if (arg('fantasma', false)) await step('anel-fantasma', async () => {   // o anel ou um aviso invisivel aparecendo sozinho no feed
+    const seen = {}; let ringN = 0, modalN = 0, n = 0; const det = [];
+    for (let i = 0; i < 125; i++) {
+      const r = await page.evaluate(() => {
+        var st = window.__ttf && window.__ttf.state(), ring = document.getElementById('ttf-ring');
+        var on = !!ring && ring.style.display === 'block', rr = on ? ring.getBoundingClientRect() : null, d = null;
+        if (st && st.modal) {
+          var c = Array.prototype.filter.call(document.querySelectorAll('[class*="TUXModal"],[role="dialog"],[aria-modal="true"]'), function (e) { return e.getClientRects().length; });
+          d = c.slice(-3).map(function (e) { var b = e.getBoundingClientRect(), ch = [], x = e; for (var k = 0; x && k < 8; k++, x = x.parentElement) { var cs = getComputedStyle(x); ch.push(cs.opacity + '/' + cs.visibility + '/' + (x.getAttribute('data-transition-status') || '')); }
+            var hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+            return { cls: String(e.className).slice(-40), r: [b.left, b.top, b.width, b.height].map(Math.round), chain: ch.join(' '), hit: hit ? (hit.tagName + '.' + String(hit.className).slice(-30)) : null, dentro: !!hit && e.contains(hit), txt: (e.textContent || '').slice(0, 40) }; });
+        }
+        return { modal: st && st.modal, focus: st && st.focus, ring: rr && [rr.left, rr.top, rr.width, rr.height].map(Math.round), d: d };
+      });
+      n++; if (r.ring) ringN++; if (r.modal) { modalN++; seen[r.modal] = (seen[r.modal] || 0) + 1; if (det.length < 3) det.push(r); }
+      await sleep(200);
+    }
+    if (ringN) find('feed: anel apareceu ' + ringN + '/' + n + ' amostras ' + JSON.stringify(det[0] || {}).slice(0, 400));
+    return { amostras: n, anel: ringN, aviso: modalN, tipos: seen, exemplos: det };
+  });
   await step('barra-cheia', async () => {        // Voltar abre a barra; ▲▲ chega em Expandir; OK
     await key('back'); await sleep(300); await key('up'); await key('up'); await sleep(200); await key('ok'); await sleep(1500);
     return page.evaluate(() => document.documentElement.getAttribute('data-rail'));
@@ -381,6 +401,35 @@ async function main() {
   await step('grade-setas', async () => { await key('right'); await key('down'); await sleep(500); });
   await step('grade-voltar', async () => { await key('back'); await sleep(3000); });
 
+  // anda na barra lateral (que da a volta) ate o item com esse nome
+  const navTo = async (re) => {
+    for (let i = 0; i < 12; i++) {
+      const t = await page.evaluate(() => { var o = document.querySelector('#ttf-nav .it.on'); return o ? o.textContent.trim() : ''; });
+      if (re.test(t)) return true;
+      await key('down');
+    }
+    return false;
+  };
+  // busca aberta pela barra lateral (compacta e expandida): a barra nao pode ficar por cima do teclado
+  for (const larg of ['compacta', 'expandida']) {
+    await step('busca-pela-barra-' + larg, async () => {
+      const cur = await page.evaluate(() => document.documentElement.getAttribute('data-rail'));
+      if ((larg === 'expandida') !== (cur === 'full')) {      // Expandir/Compactar e o ultimo item da barra
+        await key('back'); await sleep(300); await navTo(/^(Expandir|Compactar)$/); await key('ok'); await sleep(800);
+      }
+      await key('back'); await sleep(300); await navTo(/^Pesquisar$/); await key('ok'); await sleep(700);
+      const r = await page.evaluate(() => {
+        var n = document.getElementById('ttf-nav'), s = document.getElementById('ttf-search'); if (!s) return { busca: false };
+        var nr = n ? n.getBoundingClientRect() : { right: 0 }, inp = s.querySelector('input'), k = s.querySelector('.kb,table,button');
+        var minLeft = Math.min.apply(null, Array.prototype.map.call(s.querySelectorAll('input,button,td,.k,span'), function (e) { var b = e.getBoundingClientRect(); return b.width ? b.left : 9999; }));
+        return { busca: true, barraAberta: !!n && n.classList.contains('open'), barraDireita: Math.round(nr.right), buscaEsq: Math.round(s.getBoundingClientRect().left), conteudoEsq: Math.round(minLeft) };
+      });
+      if (!r.busca) find('busca pela barra (' + larg + ') nao abriu');
+      else if (r.conteudoEsq < r.barraDireita) find('busca pela barra (' + larg + '): barra cobre o teclado ' + JSON.stringify(r));
+      await key('back'); await sleep(500);
+      return r;
+    });
+  }
   await step('busca-abrir', async () => { await key('yellow'); await sleep(500); });
   await step('busca-digitar', async () => { await typeText('gatos'); await sleep(300); });
   const railCheck = () => page.evaluate(async () => {
