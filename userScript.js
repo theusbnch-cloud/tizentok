@@ -20,6 +20,22 @@
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
   function shown(el) { return !!el && el.getClientRects().length > 0; }
+  function alive(el) {
+    if (!el) return false;
+    if (typeof el.isConnected === 'boolean') return el.isConnected;
+    var n = el;
+    while (n) {
+      if (n === document) return true;
+      if (n.getRootNode) {
+        var r = n.getRootNode();
+        if (r === document) return true;
+        if (r && r.host) { n = r.host; continue; }
+        return false;
+      }
+      return !!document.documentElement && document.documentElement.contains(n);
+    }
+    return false;
+  }
   function now() { return window.performance.now(); }
   function clock(s) { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + s % 60; }
 
@@ -53,11 +69,10 @@
     '#column-list-container{position:absolute!important;left:0!important;top:0!important;width:100%!important;' +
       'height:100vh!important;margin:0!important;border-radius:0!important;background:#000!important;scroll-behavior:auto!important}' +
     '#column-list-container>article{width:100%!important;height:100vh!important;max-width:none!important;' +
-      'margin:0!important;border-radius:0!important;contain:layout paint size}' +
+      'margin:0!important;border-radius:0!important}' +
     '[data-e2e="anchoring-chrome-host"]{left:0!important;top:0!important;width:100%!important;height:100vh!important}' +
     // efeitos que pesam na GPU da TV. Duracao minima, e nao "none", para os eventos de fim ainda dispararem
     '*,*::before,*::after{transition-duration:.001s!important;transition-delay:0s!important;' +
-      'animation-duration:.001s!important;animation-delay:0s!important;animation-iteration-count:1!important;' +
       '-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:none!important}' +
     '#ttf-nav *,#ttf-menu *,#ttf-search *,#ttf-ctl *,#ttf-dlg *,#ttf-ring{transition:none!important}' +
     'html,body{cursor:none!important;background:#000!important}' +
@@ -385,13 +400,16 @@
   if (window.Response && Response.prototype.json) {
     var origJson = Response.prototype.json;
     Response.prototype.json = function () {
-      return origJson.apply(this, arguments).then(function (j) { try { tuneList(j); } catch (e) { errors++; } return j; });
+      var u = this && this.url || '';
+      var p = origJson.apply(this, arguments);
+      if (quality === 'site' || !/item_list|recommend|preload|search|item\/detail|related|explore/.test(u)) return p;
+      return p.then(function (j) { try { if (quality !== 'site') tuneList(j); } catch (e) { errors++; } return j; });
     };
   }
   var origParse = JSON.parse;
   JSON.parse = function (s) {
     var j = origParse.apply(this, arguments);
-    if (typeof s === 'string' && s.length > 2000 && s.indexOf('bitrateInfo') >= 0) { try { tuneList(j); } catch (e) { errors++; } }
+    if (quality !== 'site' && typeof s === 'string' && s.length > 2000 && s.indexOf('bitrateInfo') >= 0) { try { tuneList(j); } catch (e) { errors++; } }
     return j;
   };
   function steerFailed() { if (steerOk) { steerOk = false; retune(); } }   // na duvida, devolve o controle ao TikTok
@@ -450,12 +468,14 @@
   function paintPerf() {
     if (!perfEl) return;
     var v = currentVideo(), sum = lastMs.reduce(function (a, b) { return a + b; }, 0);
+    var infoSum = infoMs.reduce(function (a, b) { return a + b; }, 0);
     perfEl.textContent = 'TikTizen ' + VERSION +
       '\nVídeo: ' + (v && v.videoWidth ? v.videoWidth + '×' + v.videoHeight + ' a ' + (perf.fps || '…') + ' fps' : '–') +
       '\nQuadros perdidos: ' + perf.lost + '%   Travadas: ' + perf.stalls +
       '\nQualidade: ' + QNAMES[quality] + (quality === 'site' ? '' : ', limite ' + cap + 'p') + (steerOk ? '' : ' (desligada por erro)') +
       '\nH.265 na TV: ' + (HEVC ? 'sim' : 'não') +
       '\nTroca média: ' + (lastMs.length ? Math.round(sum / lastMs.length) + ' ms' : '–') +
+      '\nInfo do vídeo (curtir/autor): ' + (infoMs.length ? Math.round(infoSum / infoMs.length) + ' ms' : '–') + ' (últimos ' + infoMs.length + ')' +
       '\nAnimação: ' + (anim === 'off' || (anim === 'auto' && autoOff) ? 'desligada' : 'ligada') + '   Erros: ' + errors +
       '\nListas ajustadas: ' + tunedLists + '   Vídeos: ' + records.length +
       '\nPágina: ' + health() +
@@ -546,8 +566,8 @@
   ];
   function navIndex(key) { for (var i = 0; i < NAV.length; i++) if (NAV[i][0] === key) return i; return -1; }
   var rail = load('rail', 'mini'), feedRail = load('feedRail', true);
-  function rootAttrs() {
-    var r = document.documentElement, a = { 'data-ttf': mode(), 'data-rail': rail, 'data-feedrail': feedRail ? '1' : '0' };
+  function rootAttrs(md) {
+    var r = document.documentElement, a = { 'data-ttf': md || mode(), 'data-rail': rail, 'data-feedrail': feedRail ? '1' : '0' };
     for (var k in a) if (r.getAttribute(k) !== a[k]) r.setAttribute(k, a[k]);
   }
   // Usa a logo que o proprio site carrega na pagina: inteira, e so o simbolo na barra compacta
@@ -738,7 +758,7 @@
   var focusEl = null, ringEl = null;
   function placeRing() {
     if (!ringEl) return;
-    if (!focusEl || navOpen() || !document.documentElement.contains(focusEl) || !shown(focusEl)) { ringEl.style.display = 'none'; return; }
+    if (!focusEl || navOpen() || !alive(focusEl) || !shown(focusEl)) { ringEl.style.display = 'none'; return; }
     var r = focusEl.getBoundingClientRect(), st = ringEl.style;
     st.left = r.left - 6 + 'px'; st.top = r.top - 6 + 'px';
     st.width = r.width + 12 + 'px'; st.height = r.height + 12 + 'px';
@@ -798,7 +818,7 @@
   function gridKey(name) {
     var l = gridTargets();
     if (name === 'ok') { if (focusEl) focusEl.click(); return; }
-    if (!focusEl || !document.documentElement.contains(focusEl)) {
+    if (!focusEl || !alive(focusEl)) {
       if (name === 'left') { openNav(); return; }
       var first = firstTile(l) || l[0];
       if (first) setFocus(first);
@@ -810,17 +830,77 @@
     else if (name === 'down' || name === 'up') { gridCache = null; window.scrollBy(0, (name === 'down' ? 1 : -1) * window.innerHeight * 0.6); placeRing(); }
   }
 
-  // ---------- login ----------
-  var qrDone = null;
+  // ---------- modais e login ----------
+  var OUR_UI = '#ttf-nav,#ttf-menu,#ttf-search,#ttf-ctl,#ttf-dlg,#ttf-perf';
+  var CAPTCHA_SEL = '#captcha-verify-container,#captcha_container,.captcha_verify_container,[class*="captcha_verify"],[class*="secsdk-captcha"],[id*="captcha"][class*="container"]';
+  var LOGIN_SEL = '#loginModalContentContainer,[data-e2e="login-modal"]';
+  var GENERIC_SEL = '[role="dialog"],[aria-modal="true"],.TUXModal,[class*="TUXModal"],[class*="DivModalContainer"],[data-e2e="share-modal"],[data-e2e="follow-info-popup"],[role="menu"],[role="listbox"]';
+  var COMMENT_SEL = '[class*="DivCommentListContainer"],[data-e2e="comment-list"]';
+  var MODAL_TARGETS = 'input,textarea,select,button,a[href],[role="button"],[role="option"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="tab"],[data-e2e="channel-item"],[data-e2e="interest-card"],[data-e2e="bottom-sign-up"],[class*="DivSelectLabel"],[tabindex="0"]';
+  var MODAL_CLOSE = '[data-e2e="modal-close-inner-button"],[data-e2e*="modal-close"],[data-e2e="browse-close"],[data-e2e*="close"],[aria-label="Fechar"],[aria-label="Close"],[aria-label*="echar"],[aria-label*="lose"],[class*="DivCloseWrapper"],[class*="CloseButton"],[class*="TUXModal"] [class*="close"]';
+  var MODAL_TXT = /^(pular|skip|omitir|entrar|log in|iniciar sesi[oó]n|continuar como convidado|continue as guest|assistir mesmo assim|watch anyway|manter assistindo|keep watching|agora n[aã]o|not now|aceitar|recusar|accept|decline)$/i;
+  var PREF_TXT = /^(pular|skip|agora n[aã]o|not now|continuar como convidado|continue as guest|recusar|decline|fechar|close|cancelar|cancel)$/i;
+  var SKIP_TXT = /^(pular|skip|agora n[aã]o|not now|continuar como convidado|continue as guest)$/i;
+  var qrDone = null, modalKind = '', modalCache = null, modalAt = -1, lastModalEl = null;
+
   function loginPage() { return /^\/(login|signup)/.test(location.pathname); }
-  function modal() {
-    var m = document.getElementById('loginModalContentContainer') || $('[data-e2e="login-modal"]');
-    if (shown(m)) return m;
-    return loginPage() ? document.body : null;
+  function clearModal() { modalAt = -1; }
+  function setModal(m, kind) { modalCache = m; modalKind = kind; modalAt = now(); return m; }
+  function lastShown(sel, minW, minH) {
+    var list = $$(sel), res = null;
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (!shown(e) || e.closest(OUR_UI)) continue;
+      if (minW) {
+        var r = e.getBoundingClientRect();
+        if (r.width < minW || r.height < minH) continue;
+      }
+      res = e;
+    }
+    return res;
+  }
+  function modal(md) {
+    if (modalAt >= 0 && now() - modalAt < 150 && (!modalCache || alive(modalCache))) return modalCache;
+    var m = lastShown(CAPTCHA_SEL);
+    if (!m) {
+      var f = lastShown('iframe[src*="captcha"]');
+      if (f && f.parentElement && !f.parentElement.closest(OUR_UI)) m = f.parentElement;
+    }
+    if (m) return setModal(m, 'captcha');
+    m = lastShown(LOGIN_SEL);
+    if (m) return setModal(m, 'login');
+    m = lastShown(GENERIC_SEL, 60, 40);
+    if (m) return setModal(m, 'generic');
+    if ((md || mode()) === 'feed') {
+      m = lastShown(COMMENT_SEL);
+      if (m) {
+        var cm = m.closest('[class*="DivCommentContainer"],[class*="Drawer"],aside') || m;
+        if (!cm.closest(OUR_UI)) return setModal(cm, 'comments');
+      }
+    }
+    var ck = $('tiktok-cookie-banner');
+    if (shown(ck) && !ck.closest(OUR_UI) && ck.shadowRoot && $$('button,[role="button"]', ck.shadowRoot).some(shown)) {
+      return setModal(ck, 'cookie');
+    }
+    if (loginPage() && document.body) return setModal(document.body, 'loginpage');
+    return setModal(null, '');
+  }
+  function inModal(m, el) {
+    if (!m || !el || !alive(el)) return false;
+    if (m.contains(el)) return true;
+    if (m.shadowRoot) {
+      if (m.shadowRoot.contains) return m.shadowRoot.contains(el);
+      if (el.getRootNode) return el.getRootNode() === m.shadowRoot;
+    }
+    return false;
+  }
+  function typing() {
+    var a = document.activeElement;
+    return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
   }
   function openQr() {
     var m = modal();
-    if (!m || qrDone === m) return;
+    if (!m || (modalKind !== 'login' && modalKind !== 'loginpage') || qrDone === m) return;
     var qr = $$('[data-e2e="channel-item"]', m).filter(function (e) { return /qr/i.test(e.textContent); })[0];
     if (!qr) return;
     qrDone = m;
@@ -828,28 +908,136 @@
     toast('Leia o QR code com a câmera do celular para entrar', 8000);
   }
   function modalTargets(m) {
-    var l = $$('input,button,[role="button"],[role="option"],[data-e2e="channel-item"],[data-e2e="bottom-sign-up"],[class*="DivSelectLabel"]', m);
-    $$('div,a,span', m).forEach(function (e) {
-      if (!e.children.length && /^(pular|skip|omitir|entrar|log in|iniciar sesi[oó]n)$/i.test(e.textContent.trim()) && !e.closest('button,[role="button"]')) l.push(e);
+    var l;
+    if (modalKind === 'cookie') {
+      l = m.shadowRoot ? $$('button,[role="button"]', m.shadowRoot) : [];
+    } else {
+      l = $$(MODAL_TARGETS, m);
+      $$('div,a,span', m).forEach(function (e) {
+        if (!e.children.length && MODAL_TXT.test(e.textContent.trim()) && !e.closest('button,[role="button"]')) l.push(e);
+      });
+    }
+    var out = [];
+    for (var i = 0; i < l.length; i++) {
+      var e = l[i];
+      if (!shown(e) || e.disabled || e.getAttribute('aria-disabled') === 'true' || e.closest(OUR_UI)) continue;
+      var r = e.getBoundingClientRect();
+      if (r.width < 16 || r.height < 16) continue;
+      if (out.indexOf(e) < 0) out.push(e);
+    }
+    return out.filter(function (e) {
+      var p = e.parentElement && e.parentElement.closest('button,[role="button"],a[href]');
+      return !p || out.indexOf(p) < 0;
     });
-    return l.filter(function (e) { return shown(e) && !e.closest('#ttf-nav,#ttf-menu,#ttf-search'); });
+  }
+  function preferredTarget(m, list) {
+    var l = list || modalTargets(m);
+    if (!l.length) return null;
+    if (modalKind === 'login' || modalKind === 'loginpage') {
+      var qr = l.filter(function (e) {
+        return (e.getAttribute('data-e2e') === 'channel-item' || !!$('[data-e2e="channel-item"]', e)) && /qr/i.test(e.textContent);
+      })[0];
+      if (qr) return qr;
+    }
+    return l.filter(function (e) { return PREF_TXT.test(e.textContent.trim()); })[0] || l[0];
+  }
+  function modalScroller(m) {
+    var i, ds, d, ov;
+    if (modalKind === 'comments') {
+      var c = $(COMMENT_SEL, m);
+      if (c && c.scrollHeight > c.clientHeight + 8) return c;
+    }
+    if (m && m !== document.body && m.scrollHeight > m.clientHeight + 8) return m;
+    if (m && m !== document.body) {
+      ds = $$('div,section,ul', m);
+      for (i = 0; i < ds.length; i++) {
+        d = ds[i];
+        if (d.clientHeight > 120 && d.scrollHeight > d.clientHeight + 8) {
+          ov = window.getComputedStyle ? window.getComputedStyle(d).overflowY : '';
+          if (ov === 'auto' || ov === 'scroll') return d;
+        }
+      }
+    }
+    if (m === document.body && document.documentElement.scrollHeight > window.innerHeight + 8) return document.body;
+    return null;
+  }
+  function scrollModal(m, dir) {
+    var sc = modalScroller(m);
+    if (!sc) return;
+    var h = sc === document.body ? window.innerHeight : sc.clientHeight;
+    var step = Math.round(h * 0.6) * (dir === 'down' ? 1 : -1);
+    if (sc === document.body) window.scrollBy(0, step);
+    else sc.scrollTop += step;
+    clearModal();
+    placeRing();
   }
   function modalKey(m, name) {
     var l = modalTargets(m);
-    if (name === 'ok') { if (focusEl) { if (focusEl.tagName === 'INPUT') focusEl.focus(); else focusEl.click(); } return; }
-    if (!l.length) return;
-    if (!focusEl || l.indexOf(focusEl) < 0) { setFocus(l[0]); return; }
+    if (name === 'ok') {
+      if (focusEl && alive(focusEl)) {
+        if (focusEl.tagName === 'INPUT' || focusEl.tagName === 'TEXTAREA') focusEl.focus();
+        else { focusEl.click(); clearModal(); setTimeout(placeRing, 300); }
+      }
+      return;
+    }
+    if (!l.length) {
+      if (name === 'up' || name === 'down') scrollModal(m, name);
+      return;
+    }
+    if (!focusEl || l.indexOf(focusEl) < 0) { setFocus(preferredTarget(m, l)); return; }
     var t = spatial(l, name);
     if (t) setFocus(t);
+    else if (name === 'up' || name === 'down') scrollModal(m, name);
+  }
+  function sendEsc(target) {
+    if (!target || !target.dispatchEvent) return;
+    var ev;
+    try {
+      ev = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true });
+    } catch (e) {
+      try {
+        ev = document.createEvent('Event');
+        ev.initEvent('keydown', true, true);
+        Object.defineProperty(ev, 'keyCode', { value: 27 });
+        Object.defineProperty(ev, 'which', { value: 27 });
+        Object.defineProperty(ev, 'key', { value: 'Escape' });
+      } catch (e2) { return; }
+    }
+    try { target.dispatchEvent(ev); } catch (e3) {}
   }
   function modalBack(m) {
     if (loginPage()) { location.href = 'https://www.tiktok.com/foryou'; return; }
-    var box = m.parentElement || m;
-    var c = $('[data-e2e="modal-close-inner-button"],[aria-label="Fechar"],[aria-label="Close"],[class*="DivCloseWrapper"]', box);
-    if (c) { c.click(); return; }
-    var skip = modalTargets(m).filter(function (e) { return /^(pular|skip)$/i.test(e.textContent.trim()); })[0];
-    if (skip) skip.click();                     // segue o caminho do proprio TikTok para visitantes
-    else toast('O TikTok pede login aqui. Use o QR code.', 3000);
+    if (modalKind === 'captcha') {
+      openDialog('O TikTok pediu uma verificação', [
+        ['Recarregar', function () { location.reload(); }],
+        ['Voltar ao início', function () { location.href = 'https://www.tiktok.com/foryou'; }]
+      ], 0);
+      return;
+    }
+    if (modalKind === 'cookie') {
+      var bs = m.shadowRoot ? $$('button,[role="button"]', m.shadowRoot).filter(shown) : [];
+      var dec = bs.filter(function (e) { return /recusar|decline/i.test(e.textContent); })[0] || bs[0];
+      if (dec) dec.click();
+      clearModal();
+      return;
+    }
+    var boxes = [m, m.parentElement, m.parentElement && m.parentElement.parentElement], c = null;
+    for (var i = 0; i < boxes.length && !c; i++) {
+      var b = boxes[i];
+      if (!b || b === document.body || b === document.documentElement) continue;
+      c = $$(MODAL_CLOSE, b).filter(function (e) { return shown(e) && !e.closest(OUR_UI); })[0] || null;
+    }
+    if (c) (c.closest('button,[role="button"]') || c).click();
+    else { sendEsc(m); sendEsc(document); }
+    clearModal();
+    setTimeout(function () {
+      clearModal();
+      if (modal() !== m) return;
+      var skip = modalTargets(m).filter(function (e) { return SKIP_TXT.test(e.textContent.trim()); })[0];
+      if (skip) { skip.click(); clearModal(); }
+      else if (modalKind === 'login') toast('O TikTok pede login aqui. Use o QR code.', 3000);
+      else toast('Use OK para escolher uma opção', 2500);
+    }, 350);
   }
 
   // ---------- telas ----------
@@ -968,10 +1156,10 @@
     if (name === 'up' || name === 'down') closeCtl();
     return false;
   }
-  function paintCtl() {
+  function paintCtl(md) {
     var barOn = barPinned || now() < barUntil;
     if (!ctlFull && !barOn) { hideCtl(); return; }
-    var md = mode();
+    md = md || mode();
     if ((md !== 'feed' && md !== 'viewer') || menuEl || searchEl || dlgEl || navOpen() || !document.body) { ctlFull = false; hideCtl(); return; }
     var v = currentVideo(), hasT = !!v && isFinite(v.duration) && v.duration > 0;
     if (barPinned && v && !v.paused) barPinned = false;
@@ -1016,9 +1204,15 @@
       else if (name === 'back' || name === 'left' || name === 'menu') closeMenu();
       return true;
     }
-    var md = mode();
+    var md = mode(), m = modal(md), dpad = /^(up|down|left|right|ok)$/.test(name);
     if (name === 'find') { closeNav(); closeCtl(); setFocus(null); openSearch(); return true; }
-    if (name === 'menu') { if (md !== 'grid' && !modal()) { closeNav(); closeCtl(); openMenu(); } return true; }
+    if (name === 'menu') { if (md !== 'grid' && !m) { closeNav(); closeCtl(); openMenu(); } return true; }
+    var topModal = m && (modalKind === 'captcha' || modalKind === 'login' || modalKind === 'generic' || modalKind === 'cookie');
+    if (topModal && (dpad || name === 'back')) {
+      if (navOpen()) closeNav();
+      if (dpad) modalKey(m, name); else modalBack(m);
+      return true;
+    }
     if (navOpen()) {
       if (name === 'up' || name === 'down') navMove(name === 'down' ? 1 : -1);
       else if (name === 'ok') navGo();
@@ -1029,7 +1223,6 @@
       }
       return true;
     }
-    var m = modal(), dpad = /^(up|down|left|right|ok)$/.test(name);
     if (m && dpad) { modalKey(m, name); return true; }
     if (m && name === 'back') { modalBack(m); return true; }
     if (ctlFull && (md === 'feed' || md === 'viewer') && ctlKey(name)) return true;
@@ -1065,6 +1258,7 @@
   function stop(e) { e.preventDefault(); e.stopImmediatePropagation(); }
 
   window.addEventListener('keydown', function (e) {
+    if (e.isTrusted === false) return;
     var name = KEYS[e.keyCode];
     if (searchEl && e.target === searchInput) {  // digitando no teclado da TV: so estas teclas sao nossas
       if (e.keyCode === 13 || e.keyCode === 65376) { stop(e); if (searchInput.value.trim()) runSearch(searchInput.value); else searchInput.blur(); return; }
@@ -1149,19 +1343,36 @@
     injectCss();
     if (!T.b && document.body) T.b = now();
     buildNav();
-    rootAttrs();
+    var md = mode();
+    rootAttrs(md);
     if (!logoDone) addLogo();
-    if (lastUrl !== location.pathname) { lastUrl = location.pathname; trackPath(lastUrl); qrDone = null; retries = 0; if (!modal()) setFocus(null); }
+    var urlChanged = lastUrl !== location.pathname;
+    if (urlChanged) { lastUrl = location.pathname; trackPath(lastUrl); qrDone = null; retries = 0; clearModal(); }
     paintNav();
-    var m = modal(), md = mode();
-    if (m) openQr();
-    else if (md === 'feed' && focusEl) setFocus(null);
+    var m = modal(md);
+    if (urlChanged && !m) setFocus(null);
+    if (m) {
+      openQr();
+      if (m !== lastModalEl) {
+        if (!dlgEl && !searchEl) {
+          lastModalEl = m;
+          closeNav(); closeCtl(); if (menuEl) closeMenu();
+          if (!typing() && !inModal(m, focusEl)) setFocus(preferredTarget(m));
+        }
+      } else if (!alive(focusEl) && !dlgEl && !searchEl && !typing()) {
+        var pt = preferredTarget(m);
+        if (pt) setFocus(pt);
+      }
+    } else {
+      lastModalEl = null;
+      if (md === 'feed' && focusEl) setFocus(null);
+    }
     if (focusEl) placeRing();
     if (md === 'grid') autoRetry();
-    paintCtl();
+    paintCtl(md);
     if (!T.n && navEl && navEl.parentNode) T.n = now();
     if (!T.l && getList()) T.l = now();
-    if (md === 'grid' && !focusEl && !navOpen() && !searchEl && !dlgEl && !m) { var f = firstTile(gridTargets()); if (f) setFocus(f); }
+    if (md === 'grid' && (!focusEl || !alive(focusEl)) && !navOpen() && !searchEl && !dlgEl && !m) { var f = firstTile(gridTargets()); if (f) setFocus(f); }
     if (!isReady && (m || (md === 'feed' ? T.l && now() - T.l > 2500 : document.readyState !== 'loading' && T.b && now() - T.b > 1500) || now() > 6000)) markReady();
     if (++beat % 4 === 0) sample();             // a cada 2 s
     if (beat % 2 === 0) paintPerf();
@@ -1181,8 +1392,29 @@
   var hiddenPaused = null;
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { var v = currentVideo(); if (v && !v.paused) { v.pause(); hiddenPaused = v; } }
-    else if (hiddenPaused) { if (document.documentElement.contains(hiddenPaused)) playIt(hiddenPaused); hiddenPaused = null; }
+    else if (hiddenPaused) { if (alive(hiddenPaused)) playIt(hiddenPaused); hiddenPaused = null; }
   });
+  // Mede quanto tempo apos o video tocar os controles (curtir/autor) aparecem
+  var infoMs = [], lastInfoVideo = null, infoTimer = null;
+  function measureInfo(v) {
+    if (v === lastInfoVideo) return;
+    lastInfoVideo = v;
+    clearInterval(infoTimer);
+    var t0 = now(), item = (v.closest && v.closest('article')) || currentItem();
+    function check() {
+      var lk = (item && $(LIKE, item)) || inCurrent(LIKE);
+      var au = (item && $(AUTHOR, item)) || inCurrent(AUTHOR);
+      if (shown(lk) && shown(au)) {
+        infoMs.push(Math.round(now() - t0));
+        if (infoMs.length > 5) infoMs.shift();
+        clearInterval(infoTimer); infoTimer = null;
+        return true;
+      }
+      if (now() - t0 >= 10000) { clearInterval(infoTimer); infoTimer = null; return true; }
+      return false;
+    }
+    if (!check()) infoTimer = setInterval(check, 100);
+  }
   // Tela de abertura: esconde o TikTok montando a pagina aos pedacos; sai quando o primeiro video toca
   var isReady = false;
   function markReady() {
@@ -1193,7 +1425,11 @@
     try { first = !sessionStorage.getItem('ttf.hi'); sessionStorage.setItem('ttf.hi', '1'); } catch (e) { /* sem storage */ }
     if (first) toast('TikTizen ' + VERSION + '\n▲▼ trocar   ·   OK controles   ·   ◄ ou Voltar: menu', 4500);
   }
-  document.addEventListener('playing', function () { if (!T.v) T.v = now(); markReady(); }, true);
+  document.addEventListener('playing', function (e) {
+    if (!T.v) T.v = now();
+    markReady();
+    if (e.target && e.target.tagName === 'VIDEO') measureInfo(e.target);
+  }, true);
 
   // O modulo pode rodar antes de existir a pagina: estilo assim que houver <html>, barra assim que houver <body>
   injectCss();
