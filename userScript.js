@@ -846,11 +846,12 @@
   function loginPage() { return /^\/(login|signup)/.test(location.pathname); }
   function clearModal() { modalAt = -1; }
   function setModal(m, kind) { modalCache = m; modalKind = kind; modalAt = now(); return m; }
-  function lastShown(sel, minW, minH) {
+  function lastShown(sel, minW, minH, noPlayer) {
     var list = $$(sel), res = null;
     for (var i = 0; i < list.length; i++) {
       var e = list[i];
       if (!shown(e) || e.closest(OUR_UI)) continue;
+      if (noPlayer && $('video,[data-e2e="browse-video"]', e)) continue;   // o proprio player (video aberto do perfil) nao e um modal
       if (minW) {
         var r = e.getBoundingClientRect();
         if (r.width < minW || r.height < minH) continue;
@@ -869,7 +870,7 @@
     if (m) return setModal(m, 'captcha');
     m = lastShown(LOGIN_SEL);
     if (m) return setModal(m, 'login');
-    m = lastShown(GENERIC_SEL, 60, 40);
+    m = lastShown(GENERIC_SEL, 60, 40, true);
     if (m) return setModal(m, 'generic');
     if ((md || mode()) === 'feed') {
       m = lastShown(COMMENT_SEL);
@@ -989,6 +990,7 @@
     if (t) setFocus(t);
     else if (name === 'up' || name === 'down') scrollModal(m, name);
   }
+  var ownEsc = false;
   function sendEsc(target) {
     if (!target || !target.dispatchEvent) return;
     var ev;
@@ -1003,7 +1005,9 @@
         Object.defineProperty(ev, 'key', { value: 'Escape' });
       } catch (e2) { return; }
     }
+    ownEsc = true;                              // o nosso proprio Escape nao volta para o roteador
     try { target.dispatchEvent(ev); } catch (e3) {}
+    ownEsc = false;
   }
   function modalBack(m) {
     if (loginPage()) { location.href = 'https://www.tiktok.com/foryou'; return; }
@@ -1028,7 +1032,7 @@
       c = $$(MODAL_CLOSE, b).filter(function (e) { return shown(e) && !e.closest(OUR_UI); })[0] || null;
     }
     if (c) (c.closest('button,[role="button"]') || c).click();
-    else { sendEsc(m); sendEsc(document); }
+    else sendEsc(m);                           // sobe ate o document: um Escape so, para nao fechar duas camadas
     clearModal();
     setTimeout(function () {
       clearModal();
@@ -1258,7 +1262,7 @@
   function stop(e) { e.preventDefault(); e.stopImmediatePropagation(); }
 
   window.addEventListener('keydown', function (e) {
-    if (e.isTrusted === false) return;
+    if (ownEsc) return;
     var name = KEYS[e.keyCode];
     if (searchEl && e.target === searchInput) {  // digitando no teclado da TV: so estas teclas sao nossas
       if (e.keyCode === 13 || e.keyCode === 65376) { stop(e); if (searchInput.value.trim()) runSearch(searchInput.value); else searchInput.blur(); return; }

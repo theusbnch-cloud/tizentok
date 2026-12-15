@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Syntax check (node --check)
+        run: node --check userScript.js
+
+      - name: ES5 compliance check (acorn)
+        run: npx --yes acorn@8 --ecma5 --silent userScript.js
+
+      - name: Check for forbidden ES2015+ syntax or methods
+        run: |
+          # Note: simple grep may false-positive if these patterns appear inside comments or string literals.
+          if grep -nE '(\.includes\(|=>|`)' userScript.js; then
+            echo "Found forbidden ES2015+ pattern (.includes(, =>, or backtick) in userScript.js"
+            exit 1
+          fi
+
+      - name: Run tests
+        run: cd test && npm install --no-audit --no-fund && npm test
+
+  purge-cdn:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Purge jsDelivr CDN cache
+        run: |
+          curl -fsS "https://purge.jsdelivr.net/gh/${{ github.repository }}/userScript.js"
+          curl -fsS "https://purge.jsdelivr.net/gh/${{ github.repository }}/package.json"
