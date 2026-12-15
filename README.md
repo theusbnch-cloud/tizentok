@@ -1,23 +1,29 @@
 # TikTizen (módulo TizenBrew)
 
-Abre o site do TikTok em tela cheia na TV Samsung, com barra lateral para controle remoto, busca, troca de vídeo imediata, barra de progresso, avanço automático e qualidade adaptativa.
+Abre o site do TikTok em tela cheia na TV Samsung, com navegação de app de TV pelo controle remoto, busca com teclado na tela, troca de vídeo imediata, avanço automático e qualidade adaptativa.
 
-| Controle | Ação |
-|---|---|
-| ▲ / ▼ | Vídeo anterior / próximo |
-| ◄ | Barra lateral: Pesquisar, Para você, Seguindo, Amigos, Novelas, LIVE, Perfil, Entrar, Compactar/Expandir |
-| ► | +5 s (ou próxima foto) |
-| OK | Pausar / continuar; nas grades, abrir |
-| Segurar OK ou Azul | Opções (veja abaixo) |
-| Voltar | Na busca e no perfil, volta à tela anterior; nos outros feeds, vai para Para você; 2x no Para você sai |
-| CH + / − | Anterior / próximo |
-| ⏯ / ▶ / ⏸ | Alternar / só tocar / só pausar |
-| ⏩ / ⏪ | Avançar / voltar 5 s |
-| Vermelho | Painel de desempenho |
-| Verde | Curtir |
-| Amarelo | Pesquisar |
+A navegação segue o modelo dos apps de TV: barra lateral à esquerda, conteúdo no meio, controles do player embaixo, e o Voltar sempre sobe um nível.
 
-Ao pausar ou avançar/voltar, aparece uma barra de progresso com o tempo do vídeo.
+| Onde | Controle | Ação |
+|---|---|---|
+| Vídeo | ▲ / ▼ | Vídeo anterior / próximo |
+| Vídeo | OK | Mostra os controles (progresso, Pausar, −5 s, +5 s, Curtir, Perfil, Opções) |
+| Vídeo | ► | +5 s (ou próxima foto) |
+| Vídeo | ◄ ou Voltar | Abre a barra lateral |
+| Controles | ◄ / ► · OK · Voltar | Escolhe · aciona · fecha (somem sozinhos após 5 s, ficam se pausado) |
+| Barra lateral | ▲ / ▼ · OK · ► | Escolhe · abre · volta ao conteúdo |
+| Barra lateral | Voltar | Vai para Para você; já em Para você, pergunta se quer sair |
+| Busca e perfil | Setas · OK · Voltar | Move o foco · abre · tela anterior |
+| Qualquer lugar | Segurar OK ou Azul | Opções |
+| Qualquer lugar | Amarelo | Pesquisar (teclado na tela; OK no campo abre o teclado da TV) |
+| Qualquer lugar | Vermelho / Verde | Desempenho / curtir |
+| Qualquer lugar | CH + / −, ⏯ ▶ ⏸, ⏩ ⏪ | Trocar vídeo, tocar/pausar, avançar/voltar |
+
+Diferença proposital em relação aos apps de vídeo: ▲ / ▼ trocam de vídeo mesmo com os controles abertos, porque é o gesto principal do TikTok.
+
+## Abertura
+
+O módulo roda antes da página carregar (`evaluateScriptOnDocumentStart`): o visual já entra montado, uma tela de abertura esconde o site carregando aos pedaços e sai assim que o primeiro vídeo toca. O painel de desempenho mostra quanto cada etapa levou (linha **Abertura**).
 
 ## Opções (segurar OK ou Azul)
 
