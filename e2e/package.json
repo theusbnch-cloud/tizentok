@@ -7,5 +7,8 @@
     "@puppeteer/browsers": "^2.13.2",
     "puppeteer-core": "^22.15.0",
     "puppeteer-core-legacy": "npm:puppeteer-core@^5.5.0"
+  },
+  "dependencies": {
+    "puppeteer-core-69": "npm:puppeteer-core@^1.9.0"
   }
 }

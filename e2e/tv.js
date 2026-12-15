@@ -24,13 +24,19 @@ const PROFILES = {
   // o mais perto da TV: Chromium 94 com H.264 (Electron 15), CPU mais lenta
   tv: { electron: path.join(__dirname, 'el94/node_modules/electron/dist/electron.exe'), main: 'el94/main.js', chrome: '94.0.4606.31', tizen: '7.0' },
   // Tizen 6.5 (TVs 2021): Chromium 85 com H.264 (Electron 10); precisa do puppeteer da mesma epoca
-  tv65: { electron: path.join(__dirname, 'el85/node_modules/electron/dist/electron.exe'), main: 'el85/main.js', legacy: true, chrome: '85.0.4183.93', tizen: '6.5' }
+  tv65: { electron: path.join(__dirname, 'el85/node_modules/electron/dist/electron.exe'), main: 'el85/main.js', legacy: true, chrome: '85.0.4183.93', tizen: '6.5' },
+  // Tizen 5.5 (TVs 2020, ex.: Q60T): Chromium 69 com H.264 (Electron 4); puppeteer 1.9, da mesma epoca
+  tv55: { electron: path.join(__dirname, 'el69/node_modules/electron/dist/electron.exe'), main: 'el69/main.js', legacy: '69', chrome: '69.0.3497.106.1', tizen: '5.5' }
 };
 const profName = arg('profile', 'tv94');
 const prof = PROFILES[profName];
 if (!prof) { console.error('perfil desconhecido: ' + profName); process.exit(1); }
-if (prof.legacy) puppeteer = require('puppeteer-core-legacy');
-const CPU = Number(arg('cpu', /^(perf|tv|tv65)$/.test(profName) ? 4 : 2));
+if (prof.legacy) puppeteer = require(prof.legacy === '69' ? 'puppeteer-core-69' : 'puppeteer-core-legacy');
+if (prof.legacy === '69') {                     // o Chromium 69 do Electron 4 nao tem contextos separados: responde a lista vazia
+  const C = require('puppeteer-core-69/lib/Connection').Connection, send0 = C.prototype.send;
+  C.prototype.send = function (m, p) { return m === 'Target.getBrowserContexts' ? Promise.resolve({ browserContextIds: [] }) : send0.call(this, m, p); };
+}
+const CPU = Number(arg('cpu', /^(perf|tv|tv65|tv55)$/.test(profName) ? 4 : 2));
 const ONLY = arg('only', '') ? String(arg('only')).split(',') : null;
 const HEADLESS = !!arg('headless', false);
 const NO_MOD = !!arg('sem-modulo', false);
@@ -53,12 +59,18 @@ let shotN = 0;
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
+// o puppeteer 1.9 (Chromium 69) nao aceita browserURL: pega o endereco do websocket em /json/version
+async function connectEl() {
+  if (prof.legacy !== '69') return puppeteer.connect({ browserURL: 'http://127.0.0.1:9333', defaultViewport: null, protocolTimeout: 120000 });
+  const ws = await new Promise((ok, bad) => require('http').get('http://127.0.0.1:9333/json/version', (r) => { let b = ''; r.on('data', (c) => { b += c; }); r.on('end', () => { try { ok(JSON.parse(b).webSocketDebuggerUrl); } catch (e) { bad(e); } }); }).on('error', bad));
+  return puppeteer.connect({ browserWSEndpoint: ws, defaultViewport: null });
+}
 async function main() {
   const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ttf-tv-'));
   let browser, elProc = null;
   if (prof.electron) {
     elProc = require('child_process').spawn(prof.electron, [path.join(__dirname, prof.main), '--user-data-dir=' + userDir], { stdio: 'ignore', env: Object.assign({}, process.env, { TTF_PORT: '9333' }) });
-    for (let i = 0; i < 40 && !browser; i++) { await sleep(500); browser = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9333', defaultViewport: null, protocolTimeout: 120000 }).catch(() => null); }
+    for (let i = 0; i < 40 && !browser; i++) { await sleep(500); browser = await connectEl().catch(() => null); }
     if (!browser) throw new Error('Electron nao abriu');
   } else browser = await puppeteer.launch({
     executablePath: prof.exe,
