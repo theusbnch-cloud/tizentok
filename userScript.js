@@ -131,7 +131,7 @@
     '#ttf-ctl .tk i{position:absolute;left:0;top:0;bottom:0;width:100%;background:#fe2c55;transform-origin:0 0}' +
     '#ttf-ctl .bt{display:none;margin-top:28px;white-space:nowrap}' +
     '#ttf-ctl.full .bt{display:block}' +
-    '#ttf-ctl .b{display:inline-block;vertical-align:top;height:68px;line-height:68px;padding:0 22px;margin-right:12px;' +
+    '#ttf-ctl .b{display:inline-block;vertical-align:top;height:68px;line-height:68px;padding:0 18px;margin-right:10px;' +
       'border-radius:34px;background:rgba(255,255,255,.16)}' +
     '#ttf-ctl .b svg{width:28px;height:28px;vertical-align:middle;margin:-4px 10px 0 0;fill:none;stroke:currentColor;' +
       'stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}' +
@@ -253,7 +253,7 @@
           im.setAttribute('data-ttf-e', '1');
         }
       }
-      if (i > idx) {
+      if (i === idx + 1) {                    // so o proximo: mais que isso disputa a banda com o video atual
         var vids = $$('video', art);
         for (var k = 0; k < vids.length; k++) {
           var v = vids[k];

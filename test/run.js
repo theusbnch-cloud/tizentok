@@ -236,6 +236,60 @@ const cases = [
         env.close();
       }
     }
+  },
+  {
+    name: 'i. Blue opens the options menu; Diagnóstico opens #ttf-diag; Back closes it',
+    async fn() {
+      const env = load(feedHtml(), '/foryou');
+      try {
+        await env.wait(700);
+        env.key(406);
+        await env.wait(100);
+        const menu = env.document.getElementById('ttf-menu');
+        assert.ok(menu, '#ttf-menu should open');
+        const labels = Array.from(menu.children).map((c) => c.textContent);
+        const idx = labels.indexOf('Diagnóstico');
+        assert.ok(idx >= 0, 'menu should list Diagnóstico: ' + labels.join(' | '));
+        for (let i = 0; i < idx; i++) env.key(40);
+        env.key(13);
+        await env.wait(1200);
+        const diag = env.document.getElementById('ttf-diag');
+        assert.ok(diag, '#ttf-diag should open');
+        assert.ok(/[✓✗]/.test(diag.textContent), 'diagnostic should list selector checks');
+        assert.ok(!env.document.getElementById('ttf-menu'), 'menu should close');
+        env.key(10009);
+        await env.wait(100);
+        assert.ok(!env.document.getElementById('ttf-diag'), 'Back should close #ttf-diag');
+      } finally {
+        env.close();
+      }
+    }
+  },
+  {
+    name: 'j. OK opens 8 player controls; the Som button toggles mute',
+    async fn() {
+      const env = load(feedHtml(), '/foryou');
+      try {
+        await env.wait(700);
+        env.key(13);
+        await env.wait(150);
+        const ctl = env.document.getElementById('ttf-ctl');
+        assert.ok(ctl && ctl.className === 'full', '#ttf-ctl should open full');
+        const btns = ctl.querySelectorAll('.b');
+        assert.strictEqual(btns.length, 8, 'eight buttons');
+        const names = Array.from(btns).map((b) => b.textContent.trim());
+        const si = names.findIndex((t) => /^(Som|Sem som)$/.test(t));
+        assert.ok(si >= 0, 'sound button present: ' + names.join(' | '));
+        const v = env.document.querySelector('#column-list-container article video');
+        const before = v.muted;
+        for (let i = 0; i < si; i++) env.key(39);
+        env.key(13);
+        await env.wait(100);
+        assert.notStrictEqual(v.muted, before, 'mute should toggle');
+      } finally {
+        env.close();
+      }
+    }
   }
 ];
 
