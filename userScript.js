@@ -3,12 +3,67 @@
  * ES5 de proposito: TVs antigas nao entendem sintaxe moderna. */
 (function () {
   'use strict';
-  if (window.top !== window) return;            // nao rodar dentro de iframes
   if (!/(^|\.)tiktok\.com$/.test(location.hostname)) return;   // so no TikTok (o TizenBrew injeta em toda pagina nova)
+  compat();
+  if (window.top !== window) return;            // nao rodar dentro de iframes
+
+  // O TikTok usa recursos que o navegador das TVs Tizen 6.5 (Chromium 85) nao tem: sem eles a verificacao
+  // do TikTok quebra ("e.at is not a function") e as janelas dele nao montam (seletor :not() composto).
+  // So entra o que faltar: nas TVs novas nada muda.
+  function compat() {
+    if (window.__ttfCompat) return;
+    window.__ttfCompat = true;
+    function def(o, k, f) {
+      if (o && !o[k]) { try { Object.defineProperty(o, k, { value: f, writable: true, configurable: true }); } catch (e) { /* sem como */ } }
+    }
+    function at(n) {
+      var len = this.length >>> 0;
+      n = Number(n) || 0;
+      n = n < 0 ? Math.ceil(n) : Math.floor(n);
+      if (n < 0) n += len;
+      return n < 0 || n >= len ? undefined : this[n];
+    }
+    def(Array.prototype, 'at', at);
+    def(String.prototype, 'at', function (n) { return at.call(String(this), n); });
+    if (window.Int8Array && Object.getPrototypeOf) def(Object.getPrototypeOf(Int8Array.prototype), 'at', at);
+
+    var complexNot = true;
+    try { document.createDocumentFragment().querySelector(':not(a b)'); } catch (e) { complexNot = false; }
+    if (complexNot) return;
+    // tira os :not(...) com seletor composto ("[inert] *"): o resto do seletor continua valendo
+    function simplify(sel) {
+      var out = '', i = 0;
+      while (i < sel.length) {
+        var k = sel.indexOf(':not(', i);
+        if (k < 0) { out += sel.slice(i); break; }
+        var d = 0, j = k + 4;
+        for (; j < sel.length; j++) { if (sel[j] === '(') d++; else if (sel[j] === ')' && --d === 0) break; }
+        var inner = sel.slice(k + 5, j);
+        out += sel.slice(i, k);
+        if (!/[\s>+~,]/.test(inner.trim())) out += sel.slice(k, j + 1);
+        i = j + 1;
+      }
+      return out;
+    }
+    function wrap(proto, name) {
+      var orig = proto && proto[name];
+      if (!orig) return;
+      proto[name] = function (sel) {
+        try { return orig.apply(this, arguments); }
+        catch (e) {
+          if (typeof sel !== 'string' || sel.indexOf(':not(') < 0) throw e;
+          var s2 = simplify(sel);
+          if (s2 === sel) throw e;
+          return orig.call(this, s2);
+        }
+      };
+    }
+    wrap(window.Element && Element.prototype, 'matches');   // o foco das janelas do TikTok usa matches()
+  }
   if (window.__ttFluido) return;
   window.__ttFluido = true;
 
-  var VERSION = '3.4.0';
+  var VERSION = '3.4.1';
   var T = { s: window.performance.now() };   // marcos da abertura, em ms desde o inicio da navegacao
   var HOLD_MS = 600;       // segurar OK abre o menu
   var REPEAT_MS = 140;     // intervalo minimo entre trocas com a seta segurada
@@ -247,7 +302,10 @@
     var im = au.tagName === 'IMG' ? au : $('img', au);
     if (im) preconnect(im.currentSrc || im.src);
   }
-  // adianta imagens (avatar/capas) e preload dos proximos 2 videos
+  // TVs Samsung costumam ter um decodificador de video so: outro video carregando "rouba" o do atual,
+  // que pausa sozinho logo depois de comecar. Na TV nao forca o carregamento dos proximos.
+  var TIZEN = /Tizen/i.test(navigator.userAgent || '');
+  // adianta imagens (avatar/capas) e, fora da TV, o preload do proximo video
   function eagerMedia(cur) {
     var l = getList();
     if (!l) return;
@@ -268,7 +326,7 @@
           im.setAttribute('data-ttf-e', '1');
         }
       }
-      if (i === idx + 1) {                    // so o proximo: mais que isso disputa a banda com o video atual
+      if (i === idx + 1 && !TIZEN) {          // so o proximo: mais que isso disputa a banda com o video atual
         var vids = $$('video', art);
         for (var k = 0; k < vids.length; k++) {
           var v = vids[k];
@@ -619,6 +677,7 @@
       '\nPágina: ' + health() +
       '\nAbertura: script ' + ms(T.s) + ' · menu ' + ms(T.n) + ' · lista ' + ms(T.l) + ' · vídeo ' + ms(T.v) +
       '\nAjuste de qualidade: ' + Math.round(tuneMs) + ' ms no total' +
+      '\nMódulo: ' + (workN ? (workSum / workN).toFixed(1) : '–') + ' ms por ciclo (máx ' + Math.round(workMax) + ')   Pausas retomadas: ' + resumes +
       '\nNavegador: Chromium ' + chromeVer() + tizenVer();
   }
   // a TV nao escreve "Chrome/": o UA do Tizen e "... (KHTML, like Gecko) 94.0.4606.31/7.0 TV Safari/537.36"
@@ -712,7 +771,7 @@
   window.__ttf = { version: VERSION, diag: function () { try { return diagText(); } catch (e) { return 'erro: ' + e.message; } },
     state: function () { return { mode: mode(), modal: (modal(), modalKind), focus: focusEl ? (focusEl.textContent || focusEl.tagName).slice(0, 40) : '', focusHref: focusEl && focusEl.getAttribute ? focusEl.getAttribute('href') || '' : '',
       targets: (function () { var m = modal(); return m ? modalTargets(m).map(function (e) { return (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 30); }) : []; })(),
-      nav: navOpen(), menu: !!menuEl, ctl: ctlFull, dlg: !!dlgEl, search: !!searchEl, errors: errors, errLog: errLog.slice(), lastMs: lastMs.slice(), infoMs: infoMs.slice(), T: T }; } };
+      nav: navOpen(), menu: !!menuEl, ctl: ctlFull, dlg: !!dlgEl, search: !!searchEl, errors: errors, errLog: errLog.slice(), lastMs: lastMs.slice(), infoMs: infoMs.slice(), resumes: resumes, workAvg: workN ? workSum / workN : 0, workMax: workMax, T: T }; } };
 
   var readEl = null, readBox = null;
   function openRead() {
@@ -1119,6 +1178,7 @@
       if (rr.width < 2 || rr.height < 2) continue;
       if (noPlayer && !floating(e)) continue;
       if (window.getComputedStyle) { var cs = window.getComputedStyle(e); if (cs.visibility === 'hidden' || cs.opacity === '0') continue; }   // o proprio player (video aberto do perfil) nao e um modal
+      if (!onTop(e)) continue;
       if (minW) {
         var r = e.getBoundingClientRect();
         if (r.width < minW || r.height < minH) continue;
@@ -1126,6 +1186,26 @@
       res = e;
     }
     return res;
+  }
+  // O TikTok deixa janelas montadas e invisiveis (ex.: "Legendas" saindo, transparente): so vale a que esta mesmo por cima
+  function onTop(e) {
+    for (var i = 0, x = e; x && x !== document.body && i < 12; i++, x = x.parentElement) {
+      var ts = x.getAttribute('data-transition-status');
+      if (ts && /exit|clos/.test(ts)) return false;
+      if (/--exit/.test(typeof x.className === 'string' ? x.className : '')) return false;
+      if (window.getComputedStyle) { var cs = window.getComputedStyle(x); if (cs.opacity === '0' || cs.visibility === 'hidden' || cs.display === 'none') return false; }
+    }
+    if (!document.elementFromPoint) return true;
+    var r = e.getBoundingClientRect(), pts = [[0.5, 0.5], [0.5, 0.25], [0.5, 0.75]], tested = 0;
+    for (var k = 0; k < pts.length; k++) {
+      var px = r.left + r.width * pts[k][0], py = r.top + r.height * pts[k][1];
+      if (px < 0 || py < 0 || px >= window.innerWidth || py >= window.innerHeight) continue;
+      var at = document.elementFromPoint(px, py);
+      if (!at || at === document.documentElement || at.closest('#ttf-toast')) continue;   // tela de abertura / nosso aviso por cima: nao da para medir
+      tested++;
+      if (e.contains(at) || at.closest(OUR_UI)) return true;
+    }
+    return !tested;                              // sem como medir (fora da tela): nao descarta
   }
   // so conta como aviso o que flutua por cima da pagina: evita confundir pedacos normais do feed com um modal
   function floating(e) {
@@ -1725,7 +1805,15 @@
     if (paths.length > 1 && paths[paths.length - 2] === p) paths.pop();
     else { paths.push(p); if (paths.length > 30) paths.shift(); }
   }
-  function tick() { if (document.hidden || !document.documentElement) return; try { work(); } catch (e) { noteErr(e, 'work'); } }
+  var workSum = 0, workN = 0, workMax = 0;
+  function tick() {
+    if (document.hidden || !document.documentElement) return;
+    var t0 = now();
+    try { work(); } catch (e) { noteErr(e, 'work'); }
+    var d = now() - t0;
+    workSum += d; workN++; if (d > workMax) workMax = d;
+    if (workN >= 120) { workSum = workSum / 2; workN = 60; }   // media dos ultimos ~minutos
+  }
   var loadFallbackDone = false;
   function work() {
     injectCss();
@@ -1779,6 +1867,7 @@
       openDialog('O TikTok não carregou nesta TV', [['Recarregar', reload], ['Diagnóstico', openDiag], ['Fechar', null]], 0);
     }
     photoTick(md);
+    if (beat % 2 === 1) keepPlaying();           // a cada 1 s
     if (++beat % 4 === 0) sample();             // a cada 2 s
     if (beat % 2 === 0) { paintPerf(); paintDiag(); }
   }
@@ -1793,6 +1882,45 @@
   }
   window.addEventListener('offline', function () { toast('Sem internet. O vídeo volta quando a conexão voltar.', 6000); });
   window.addEventListener('online', function () { hideToast(); var v = currentVideo(); if (v && v.paused && !userPaused && !searchEl && mode() === 'feed') playIt(v); });
+  // ---------- o video atual nao para sozinho ----------
+  // Na TV o TikTok as vezes pausa o video novo logo depois de comecar (o player dele perde o passo
+  // com a troca rapida ou a TV barra o som automatico). Pausa que a pessoa nao pediu volta a tocar.
+  var resumes = 0, resumeV = null, resumeAt0 = 0, resumeN = 0, soundTold = false;
+  function canResume(v) {
+    var md = mode();
+    if (md !== 'feed' && md !== 'viewer') return false;
+    if (userPaused || document.hidden || !navigator.onLine || searchEl || menuEl || diagEl || readEl || dlgEl || navOpen() || modal(md)) return false;
+    if (!v || !alive(v) || v.ended || v.error) return false;
+    if (isFinite(v.duration) && v.duration > 0 && v.duration - v.currentTime < 0.4) return false;   // fim do video
+    return v === currentVideo();
+  }
+  function resume(v) {
+    if (v !== resumeV || now() - resumeAt0 > 10000) { resumeV = v; resumeAt0 = now(); resumeN = 0; }
+    if (++resumeN > 4) return;                   // o TikTok insiste: nao briga com ele
+    resumes++;
+    var p = v.play();
+    if (p && p.catch) p.catch(function (e) {
+      if (!e || e.name !== 'NotAllowedError' || v.muted) return;
+      v.muted = true; playIt(v);                 // a TV barrou o som automatico: toca sem som
+      if (!soundTold) { soundTold = true; toast('A TV bloqueou o som automático. Aperte OK e depois Som para ligar.', 4000); }
+    });
+  }
+  document.addEventListener('pause', function (e) {
+    var v = e.target;
+    if (!v || v.tagName !== 'VIDEO') return;
+    setTimeout(function () { if (v.paused && canResume(v)) resume(v); }, 150);
+  }, true);
+  function keepPlaying() {                       // o TikTok troca o elemento do video: confere o atual tambem
+    var v = currentVideo();
+    if (!v) return;
+    if (TIZEN && !v.paused && mode() === 'feed') {
+      // na TV so um video toca: outro tocando escondido disputa o decodificador com o da tela
+      var vs = $$('video');
+      for (var i = 0; i < vs.length; i++) if (vs[i] !== v && !vs[i].paused && !vs[i].closest(OUR_UI)) { try { vs[i].pause(); } catch (e) {} }
+    }
+    if (v.paused && v.readyState >= 1 && canResume(v)) resume(v);
+  }
+
   // fora da tela, o decodificador fica livre
   var hiddenPaused = null;
   document.addEventListener('visibilitychange', function () {

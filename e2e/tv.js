@@ -33,10 +33,16 @@ if (prof.legacy) puppeteer = require('puppeteer-core-legacy');
 const CPU = Number(arg('cpu', /^(perf|tv|tv65)$/.test(profName) ? 4 : 2));
 const ONLY = arg('only', '') ? String(arg('only')).split(',') : null;
 const HEADLESS = !!arg('headless', false);
-const NO_MOD = !!arg('sem-modulo', false);        // comparacao: o mesmo TikTok sem o TikTizen
+const NO_MOD = !!arg('sem-modulo', false);
+if (arg('autoplay-estrito', false)) process.env.TTF_AUTOPLAY = 'document-user-activation-required';   // regra padrao do Chromium: som so depois de interagir        // comparacao: o mesmo TikTok sem o TikTizen
 const UA = 'Mozilla/5.0 (SMART-TV; LINUX; Tizen ' + prof.tizen + ') AppleWebKit/537.36 (KHTML, like Gecko) ' +
   prof.chrome + '/' + prof.tizen + ' TV Safari/537.36';
-const SRC = fs.readFileSync(path.join(__dirname, '..', 'userScript.js'), 'utf8');
+const SRC = fs.readFileSync(path.join(__dirname, '..', 'userScript.js'), 'utf8') + '\n//# sourceURL=tiktizen.js';
+const CPU_PROF = !!arg('cpu-perfil', false);     // grava o perfil de CPU e lista as funcoes do modulo que mais pesam
+// so no teste: guarda cada pause() de video com a origem, para achar quem pausa o video novo
+const PAUSE_LOG = "try{if(!window.__pz){window.__pz=[];var P=HTMLMediaElement.prototype,op=P.pause;P.pause=function(){try{var r=this.getBoundingClientRect(),c=r.top<540&&r.bottom>540&&r.height>200;" +
+  "var st=String(new Error().stack||'').split('\\n').slice(2,7).map(function(x){return x.trim().replace(/https?:\\/\\/[^ )]*\\//,'').slice(0,90)}).join(' < ');" +
+  "window.__pz.push({t:Math.round(performance.now()),c:c,ct:Math.round(this.currentTime*10)/10,st:st});if(window.__pz.length>200)window.__pz.shift()}catch(e){}return op.apply(this,arguments)}}}catch(e){}";
 const OUT = path.join(__dirname, 'out', profName + (NO_MOD ? '-sem-modulo' : ''));
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
@@ -81,6 +87,7 @@ async function main() {
   cdp.on('Runtime.executionContextCreated', (e) => {
     const aux = e.context.auxData || {};
     if (aux.isDefault === false) return;          // mundos isolados do proprio puppeteer
+    cdp.send('Runtime.evaluate', { contextId: e.context.id, expression: PAUSE_LOG }).catch(() => {});
     if (!NO_MOD) cdp.send('Runtime.evaluate', { expression: SRC, contextId: e.context.id }).catch(() => {});
     cdp.send('Runtime.evaluate', { contextId: e.context.id, expression:
       "try{window.__lt=[];new PerformanceObserver(function(l){l.getEntries().forEach(function(x){window.__lt.push(Math.round(x.duration))})}).observe({entryTypes:['longtask']})}catch(e){}" }).catch(() => {});
@@ -108,14 +115,14 @@ async function main() {
       var ring = document.getElementById('ttf-ring');
       var list = document.getElementById('column-list-container');
       return { ttf: s, ready: document.documentElement.getAttribute('data-ready'), path: location.pathname,
-        video: v ? { paused: v.paused, t: Math.round(v.currentTime * 10) / 10, rs: v.readyState, w: v.videoWidth, h: v.videoHeight, err: v.error ? v.error.code : 0, dropped: q ? q.droppedVideoFrames : null, total: q ? q.totalVideoFrames : null } : null,
+        video: v ? { paused: v.paused, ended: v.ended, d: Math.round(v.duration * 10) / 10, t: Math.round(v.currentTime * 10) / 10, rs: v.readyState, w: v.videoWidth, h: v.videoHeight, err: v.error ? v.error.code : 0, dropped: q ? q.droppedVideoFrames : null, total: q ? q.totalVideoFrames : null } : null,
         ring: ring && ring.style.display === 'block' ? ring.getBoundingClientRect().toJSON() : null,
         scrollTop: list ? list.scrollTop : null, longtasks: (window.__lt || []).length, longMax: Math.max.apply(null, [0].concat(window.__lt || [])),
         dialogs: Array.prototype.slice.call(document.querySelectorAll('[role="dialog"],[aria-modal="true"],[class*="DivModalContainer"],[class*="TUXModal"]')).filter(function (e) { return e.getClientRects().length; }).map(function (e) { return (e.id || '') + '.' + String(e.className).slice(0, 60) + ' ' + Math.round(e.getBoundingClientRect().width) + 'x' + Math.round(e.getBoundingClientRect().height) + ' "' + e.textContent.replace(/\s+/g, ' ').slice(0, 60) + '"'; }) };
     }).catch((e) => ({ error: e.message }));
   }
-  async function step(name, fn) {
-    if (ONLY && !ONLY.some((o) => name.indexOf(o) === 0)) return;
+  async function step(name, fn, force) {
+    if (!force && ONLY && !ONLY.some((o) => name.indexOf(o) === 0)) return;
     const t0 = Date.now();
     let err = null, extra;
     try { extra = await fn(); } catch (e) { err = e.message; }
@@ -169,7 +176,7 @@ async function main() {
         }
         else { await key('back'); await sleep(1500); }
         return { where, action, targets: targets.slice(0, 8), focus };
-      });
+      }, true);
     }
     find('aviso do TikTok nao saiu com o controle (' + where + ')');
     return false;
@@ -191,27 +198,122 @@ async function main() {
     return { readyMs: ready, playingMs: playing };
   });
   await step('feed-parado-8s', async () => { await sleep(8000); });
+  await step('sonda-modal', async () => page.evaluate(() => Array.prototype.map.call(document.querySelectorAll('[class*="TUXModal"]:not([class*="TUXModal-"]),[class*="TUXModal-wrapper"]'), function (m) {
+    var chain = [], e = m;
+    while (e && e !== document.body) { var cs = getComputedStyle(e); chain.push(String(e.className).replace(/css-\w+-\w+--/g, '').slice(0, 40) + ' op=' + cs.opacity + ' vis=' + cs.visibility + ' disp=' + cs.display + ' pe=' + cs.pointerEvents + ' tf=' + cs.transform.slice(0, 30) + (e.getAttribute('aria-hidden') ? ' ah=' + e.getAttribute('aria-hidden') : '') + (e.getAttribute('data-transition-status') ? ' ts=' + e.getAttribute('data-transition-status') : '')); e = e.parentElement; }
+    var r = m.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { txt: m.textContent.slice(0, 40), rect: [r.left, r.top, r.width, r.height].map(Math.round), topEl: at ? String(at.className).slice(0, 50) : null, inside: !!(at && m.contains(at)), chain: chain };
+  })));
   const s0 = report.steps[report.steps.length - 1];
   if (s0 && s0.state.ttf && s0.state.ttf.modal) find('modal detectado sem nada na tela? kind=' + s0.state.ttf.modal + ' dialogs=' + JSON.stringify(s0.state.dialogs));
 
+  if (CPU_PROF) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
   // troca de videos: mede quanto o proximo leva para tocar
   for (let i = 1; i <= 6; i++) {
     await step('baixo-' + i, async () => {
       const before = await state();
+      await page.evaluate(() => {
+        window.__ui = { t0: performance.now() };
+        var u = window.__ui;
+        (function poll() {
+          var vs = document.querySelectorAll('video'), v = null, art = null;
+          for (var i = 0; i < vs.length; i++) { var r = vs[i].getBoundingClientRect(); if (r.top < 540 && r.bottom > 540 && r.height > 200) { v = vs[i]; break; } }
+          var t = Math.round(performance.now() - u.t0);
+          // o que estiver na faixa da tela (o TikTok poe a barra lateral fora do <article> do video)
+          function vis(q) { var l = document.querySelectorAll(q); for (var j = 0; j < l.length; j++) { var b = l[j].getBoundingClientRect(); if (b.width > 0 && b.top >= 0 && b.bottom <= window.innerHeight) return l[j]; } return null; }
+          art = { querySelector: vis };
+          if (v && !u.play && !v.paused && v.readyState >= 3 && t > 30) u.play = t;
+          if (art) {
+            var lk = art.querySelector('[data-e2e="like-icon"]'), lr = lk && lk.getBoundingClientRect();
+            if (!u.like && lr && lr.width > 0) u.like = t;
+            var cnt = art.querySelector('[data-e2e="like-count"]');
+            if (!u.count && cnt && /\d/.test(cnt.textContent)) u.count = t;
+            var av = art.querySelector('[data-e2e="video-author-avatar"] img,[data-e2e="cinema-creator-avatar"] img');
+            if (!u.avatar && av && av.complete && av.naturalWidth > 0) u.avatar = t;
+            var nm = art.querySelector('[data-e2e="video-author-uniqueid"],[data-e2e="video-desc"]');
+            if (!u.name && nm && nm.textContent.trim()) u.name = t;
+          }
+          if (t < 8000 && !(u.play && u.like && u.avatar && u.count && u.name)) setTimeout(poll, 30);
+        })();
+      });
       await key('down');
       const t0 = Date.now();
-      let st;
+      let st, pausedFirst = false;
       for (let k = 0; k < 40; k++) { st = await state(); if (st.video && !st.video.paused && st.video.rs >= 3 && st.scrollTop !== before.scrollTop) break; await sleep(150); }
+      if (!pausedFirst && st.video && st.video.paused) pausedFirst = true;
       if (st.scrollTop === before.scrollTop && !(st.ttf && st.ttf.modal)) find('▼ nao trocou de video no passo ' + i);
-      return { switchMs: Date.now() - t0, modal: st.ttf && st.ttf.modal };
+      const switchMs = Date.now() - t0;
+      let pausedAt = null;
+      for (let k = 0; k < 16; k++) {
+        await sleep(250);
+        const s2 = await state();
+        if (s2.ttf && s2.ttf.modal) break;
+        if (s2.video && s2.video.paused) { await sleep(600); const s3 = await state(); if (s3.video && s3.video.paused) { pausedAt = Date.now() - t0; break; } }
+      }
+      const pz = await page.evaluate(() => (window.__pz || []).filter((x) => x.c).slice(-3)).catch(() => []);
+      const vEnd = await state();
+      if (pausedAt && vEnd.video && (vEnd.video.ended || (vEnd.video.d && vEnd.video.d - vEnd.video.t < 0.6))) pausedAt = null;   // so terminou
+      if (pausedAt) find('passo ' + i + ': o video pausou sozinho ' + pausedAt + ' ms depois do ▼ (' + JSON.stringify(vEnd.video) + ' ' + JSON.stringify(pz) + ')');
+      const ui = await page.evaluate(() => window.__ui).catch(() => null);
+      return { switchMs, pausedAt, modal: st.ttf && st.ttf.modal, ui };
     });
     await resolveModals('passo ' + i);
   }
 
+  if (CPU_PROF) {
+    const { profile } = await cdp.send('Profiler.stop');
+    const byId = {}; profile.nodes.forEach((n) => { byId[n.id] = n; });
+    const self = {}; const dt = profile.timeDeltas; let total = 0, ours = 0;
+    profile.samples.forEach((id, i) => {
+      const n = byId[id]; const d = (dt[i] || 0) / 1000; total += d;
+      // sobe ate achar um quadro do modulo: atribui o tempo a funcao do modulo mais proxima (inclui o que ela chama)
+      const f = n.callFrame;
+      if (f.url === 'tiktizen.js') { ours += d; const k = (f.functionName || '(anon)') + ':' + (f.lineNumber + 1); self[k] = (self[k] || 0) + d; }
+    });
+    const top = Object.keys(self).sort((a, b) => self[b] - self[a]).slice(0, 15).map((k) => k + ' ' + self[k].toFixed(0) + ' ms');
+    report.cpu = { totalMs: Math.round(total), moduloMs: Math.round(ours), top };
+    console.log('CPU (tempo proprio): total ' + Math.round(total) + ' ms, modulo ' + Math.round(ours) + ' ms\n  ' + top.join('\n  '));
+  }
+  // TV fraca: duas travadas fazem o modulo baixar a qualidade; a troca seguinte nao pode parar o video
+  for (let i = 1; i <= 3; i++) {
+    await step('qualidade-desce-' + i, async () => {
+      await page.evaluate(() => { var vs = document.querySelectorAll('video'); for (var k = 0; k < vs.length; k++) { var r = vs[k].getBoundingClientRect(); if (r.top < 540 && r.bottom > 540 && r.height > 200) { vs[k].dispatchEvent(new Event('waiting')); vs[k].dispatchEvent(new Event('waiting')); break; } } });
+      await sleep(300);
+      const pz0 = await page.evaluate(() => (window.__pz || []).length);
+      await key('down');
+      const t0 = Date.now(); let st, playedAt = null, pausedAt = null;
+      for (let k = 0; k < 30; k++) {
+        st = await state();
+        if (st.ttf && st.ttf.modal) break;
+        if (st.video && !st.video.paused && st.video.rs >= 3 && !playedAt) playedAt = Date.now() - t0;
+        if (playedAt && st.video && st.video.paused && !st.video.ended) { pausedAt = Date.now() - t0; break; }
+        await sleep(200);
+      }
+      const pz = await page.evaluate((n) => (window.__pz || []).slice(n), pz0);
+      if (pausedAt) find('depois de baixar a qualidade o video pausou sozinho (' + pausedAt + ' ms): ' + JSON.stringify(pz.filter((x) => x.c)).slice(0, 600));
+      return { playedAt, pausedAt, resumes: st.ttf && st.ttf.resumes, pz: pz.length, perf: await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('ttf.cap')); } catch (e) { return null; } }) };
+    });
+    await resolveModals('qualidade ' + i);
+  }
   await step('controles-ok', async () => { await key('ok'); await sleep(400); });
   await step('controles-direita-3', async () => { await key('right'); await key('right'); await key('right'); });
   await step('controles-voltar', async () => { await key('back'); });
-  await step('pausa', async () => { await key('play'); await sleep(500); });
+  // o TikTok pausando o video novo (como acontece na TV): o modulo tem de voltar a tocar
+  await step('pausa-do-tiktok', async () => {
+    await key('down'); await sleep(700);
+    await page.evaluate(() => { var vs = document.querySelectorAll('video'); for (var i = 0; i < vs.length; i++) { var r = vs[i].getBoundingClientRect(); if (r.top < 540 && r.bottom > 540 && r.height > 200) { vs[i].pause(); break; } } });
+    await sleep(2500);
+    const st = await state();
+    if (st.ttf && !st.ttf.modal && st.video && st.video.paused) find('o video pausado pelo TikTok nao voltou a tocar');
+    return { paused: st.video && st.video.paused, resumes: st.ttf && st.ttf.resumes };
+  });
+  await resolveModals('pausa do tiktok');
+  await step('pausa', async () => {
+    await key('play'); await sleep(3000);
+    const st = await state();
+    if (st.video && !st.video.paused && !(st.ttf && st.ttf.modal)) find('o video voltou a tocar depois de a pessoa pausar');
+    return { paused: st.video && st.video.paused };
+  });
   await step('tocar', async () => { await key('play'); await sleep(800); });
   await step('opcoes-segurar-ok', async () => { await key('ok', 900); await sleep(300); });
   await step('opcoes-fechar', async () => { await key('back'); });
@@ -228,6 +330,8 @@ async function main() {
     await key('ok'); await sleep(2500);
     const st = await state();
     const kind = st.ttf && st.ttf.modal;
+    const toastTxt = await page.evaluate(() => (document.getElementById('ttf-toast') || {}).textContent || '').catch(() => '');
+    if (/não tem comentários/.test(toastTxt)) return { kind, aviso: toastTxt };
     if (kind !== 'comments' && kind !== 'login' && kind !== 'generic') find('Comentarios nao abriu um painel navegavel (modal=' + kind + ')');
     return { kind, targets: (st.ttf.targets || []).length };
   });
@@ -302,6 +406,10 @@ async function main() {
   await step('fim', async () => { await sleep(500); });
   report.totalMs = Date.now() - tStart;
   // resumo: os numeros que importam para a TV
+  const uis = report.steps.filter((x) => /^baixo-/.test(x.name) && x.extra && x.extra.ui && !x.extra.modal).map((x) => x.extra.ui);
+  const med = (k) => { const a = uis.map((u) => u[k]).filter((n) => n).sort((p, q) => p - q); return a.length ? a[Math.floor(a.length / 2)] + ' ms (' + a.length + '/' + uis.length + ')' : 'nunca'; };
+  report.ui = { video: med('play'), curtir: med('like'), contagem: med('count'), foto: med('avatar'), nome: med('name') };
+  console.log('interface apos ▼ (mediana): ' + JSON.stringify(report.ui));
   const sw = report.steps.filter((x) => /^baixo-/.test(x.name) && x.extra && !x.extra.modal).map((x) => x.extra.switchMs);
   const fin = await state();
   const lt = await page.evaluate(() => window.__lt || []).catch(() => []);
@@ -316,7 +424,12 @@ async function main() {
   fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 2));
   console.log('\nerros de pagina: ' + report.pageErrors.length + ' · console: ' + report.console.length + ' · achados: ' + report.findings.length);
   console.log('relatorio: ' + path.join(OUT, 'report.json'));
-  if (elProc) { browser.disconnect(); elProc.kill(); } else await browser.close();
+  if (elProc) {
+    browser.disconnect();
+    // fecha a arvore toda: sem isso sobram processos de pagina do Electron pesando nas proximas medicoes
+    if (process.platform === 'win32') { try { require('child_process').execSync('taskkill /F /T /PID ' + elProc.pid, { stdio: 'ignore' }); } catch (e) { elProc.kill(); } }
+    else elProc.kill();
+  } else await browser.close();
   try { fs.rmSync(userDir, { recursive: true, force: true }); } catch (e) {}
 }
 

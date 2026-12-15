@@ -58,7 +58,9 @@ Sem conta, o TikTok pede login de tempos em tempos. Voltar = **Pular**; depois e
 
 ## Velocidade
 
-O avatar, as imagens e o próximo vídeo começam a carregar antes de você chegar neles, e a TV já abre a conexão com os servidores de vídeo e imagem do TikTok. O painel de desempenho mostra em **Info do vídeo** quanto tempo o curtir e o avatar levam para aparecer depois que o vídeo começa.
+O avatar e as imagens começam a carregar antes de você chegar neles, e a TV já abre a conexão com os servidores de vídeo e imagem do TikTok. Na TV o módulo **não** força o carregamento do próximo vídeo: as TVs Samsung costumam ter um decodificador de vídeo só, e outro vídeo carregando fazia o atual pausar logo depois de começar.
+
+Se o vídeo pausar sem você ter pedido, o módulo volta a tocar sozinho (a pausa pelo botão Play continua valendo). Se a TV barrar o som automático, ele toca sem som e avisa. A linha **Pausas retomadas** do painel de desempenho conta quantas vezes isso aconteceu, e a linha **Módulo** mostra quanto o TikTizen gasta da TV por ciclo. O painel de desempenho mostra em **Info do vídeo** quanto tempo o curtir e o avatar levam para aparecer depois que o vídeo começa.
 
 ## Painel de desempenho
 

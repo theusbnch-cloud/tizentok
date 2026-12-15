@@ -259,6 +259,25 @@ const cases = [
     }
   },
   {
+    name: 'n. A TikTok modal that is closing (transition exiting / opacity 0) is not a modal; the remote stays on the feed',
+    async fn() {
+      const html = feedHtml() +
+        '<div class="TUXModal-overlay" data-transition-status="exiting" style="position:fixed" data-rect="0,0,1920,1080">' +
+          '<div class="TUXModal" role="dialog" aria-modal="true" data-rect="740,300,440,320"><div data-rect="760,320,200,40">Legendas</div><button data-rect="760,500,300,50">Traduzir</button></div>' +
+        '</div>' +
+        '<div style="opacity:0"><div class="TUXModal" role="dialog" aria-modal="true" data-rect="740,300,440,320"><button data-rect="760,500,300,50">Fechar</button></div></div>';
+      const env = load(html, '/foryou');
+      try {
+        await env.wait(700);
+        env.key(406);
+        await env.wait(100);
+        assert.ok(env.document.getElementById('ttf-menu'), 'Blue opens our menu, so no modal is detected');
+      } finally {
+        env.close();
+      }
+    }
+  },
+  {
     name: 'l. Birthday combobox in the login modal: OK opens it, arrows pick an option, Back closes only the list',
     async fn() {
       const html = feedHtml() +
