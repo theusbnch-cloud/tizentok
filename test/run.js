@@ -377,6 +377,24 @@ const cases = [
     }
   },
   {
+    name: 'r. Crash diary: after an unclean exit the Diagnostics screen lists the last actions',
+    async fn() {
+      const env = load(feedHtml(), '/foryou', (w) => {
+        w.localStorage.setItem('ttf.clean', JSON.stringify('0'));
+        w.localStorage.setItem('ttf.trail', JSON.stringify(['21:00:01 troca ▼ (memória 300 MB, vídeos 2)', '21:00:02 vídeo liberado (memória 340 MB)']));
+      });
+      try {
+        await env.wait(700);
+        const t = env.window.__ttf.diag();
+        assert.ok(/fechou sozinha/.test(t), 'diagnostics mentions the crash');
+        assert.ok(/21:00:02 vídeo liberado/.test(t), 'diagnostics shows the saved actions');
+        assert.strictEqual(JSON.parse(env.window.localStorage.getItem('ttf.clean')), '0', 'this session is marked as running');
+      } finally {
+        env.close();
+      }
+    }
+  },
+  {
     name: 'l. Birthday combobox in the login modal: OK opens it, arrows pick an option, Back closes only the list',
     async fn() {
       const html = feedHtml() +

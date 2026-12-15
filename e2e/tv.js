@@ -219,6 +219,29 @@ async function main() {
     return { readyMs: ready, playingMs: playing };
   });
   await step('feed-parado-8s', async () => { await sleep(8000); });
+  if (arg('buffer-longo', false)) {
+    let d = 0;
+    for (let i = 0; i < 25 && d < 60; i++) {
+      await resolveModals('buffer');
+      d = await page.evaluate(() => { var v = window.__ttf && document.querySelectorAll('video'); var arts = document.querySelectorAll('article[data-e2e="recommend-list-item-container"]'), cur = null; [].forEach.call(arts, function (a) { var b = a.getBoundingClientRect(); if (b.top < 540 && b.bottom > 540) cur = a; }); var cv = cur && cur.querySelector('video'); return cv && isFinite(cv.duration) ? cv.duration : 0; });
+      if (d < 60) { await key('down'); await sleep(2500); }
+    }
+    await step('buffer-longo', async () => {
+      const out = [];
+      for (let i = 0; i < 25; i++) {
+        await sleep(2000);
+        out.push(await page.evaluate(() => {
+          var arts = document.querySelectorAll('article[data-e2e="recommend-list-item-container"]'), cur = null; [].forEach.call(arts, function (a) { var b = a.getBoundingClientRect(); if (b.top < 540 && b.bottom > 540) cur = a; });
+          var v = cur && cur.querySelector('video'); if (!v) return 'sem video';
+          var ah = 0, b = v.buffered; for (var k = 0; k < b.length; k++) if (b.start(k) <= v.currentTime + 0.5 && b.end(k) > v.currentTime) ah = b.end(k) - v.currentTime;
+          var st = window.__ttf.state();
+          return 't=' + v.currentTime.toFixed(1) + '/' + Math.round(v.duration) + ' adiantado=' + ah.toFixed(0) + ' rs=' + v.readyState + (v.paused ? ' PAUSADO' : '') + ' esperas=' + st.cap + ' fila=' + st.capQ;
+        }));
+        if (i === 8) await page.evaluate(() => { var arts = document.querySelectorAll('article[data-e2e="recommend-list-item-container"]'); [].forEach.call(arts, function (a) { var b = a.getBoundingClientRect(); var v = a.querySelector('video'); if (v && b.top < 540 && b.bottom > 540) v.currentTime += 90; }); });   // salto para fora do que esta guardado
+      }
+      return { duracao: d, amostras: out };
+    });
+  }
   if (arg('troca-detalhe', false)) for (let n = 1; n <= Number(arg('trocas', 5)); n++) {
     await resolveModals('detalhe');
     await step('troca-detalhe-' + n, async () => {
