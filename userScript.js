@@ -8,7 +8,7 @@
   if (window.__ttFluido) return;
   window.__ttFluido = true;
 
-  var VERSION = '3.2.0';
+  var VERSION = '3.2.1';
   var T = { s: window.performance.now() };   // marcos da abertura, em ms desde o inicio da navegacao
   var HOLD_MS = 600;       // segurar OK abre o menu
   var REPEAT_MS = 140;     // intervalo minimo entre trocas com a seta segurada

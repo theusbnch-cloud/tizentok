@@ -23,7 +23,9 @@ Diferença proposital em relação aos apps de vídeo: ▲ / ▼ trocam de víde
 
 ## Abertura
 
-O módulo roda antes da página carregar (`evaluateScriptOnDocumentStart`): o visual já entra montado, uma tela de abertura esconde o site carregando aos pedaços e sai assim que o primeiro vídeo toca. O painel de desempenho mostra quanto cada etapa levou (linha **Abertura**).
+O TizenBrew injeta o módulo assim que a página é criada: o visual entra montado o quanto antes, uma tela de abertura esconde o site carregando aos pedaços e sai assim que o primeiro vídeo toca (no máximo 6 s). O painel de desempenho mostra quanto cada etapa levou (linha **Abertura**).
+
+Obs.: a opção `evaluateScriptOnDocumentStart` do TizenBrew não é usada de propósito: na versão atual dele, o módulo não abre com ela ligada.
 
 ## Opções (segurar OK ou Azul)
 
