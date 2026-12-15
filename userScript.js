@@ -8,7 +8,7 @@
   if (window.__ttFluido) return;
   window.__ttFluido = true;
 
-  var VERSION = '3.3.0';
+  var VERSION = '3.3.1';
   var T = { s: window.performance.now() };   // marcos da abertura, em ms desde o inicio da navegacao
   var HOLD_MS = 600;       // segurar OK abre o menu
   var REPEAT_MS = 140;     // intervalo minimo entre trocas com a seta segurada
@@ -1070,7 +1070,7 @@
   var OUR_UI = '#ttf-nav,#ttf-menu,#ttf-search,#ttf-ctl,#ttf-dlg,#ttf-perf,#ttf-diag,#ttf-read';
   var CAPTCHA_SEL = '#captcha-verify-container,#captcha_container,.captcha_verify_container,[class*="captcha_verify"],[class*="secsdk-captcha"],[id*="captcha"][class*="container"]';
   var LOGIN_SEL = '#loginModalContentContainer,[data-e2e="login-modal"]';
-  var GENERIC_SEL = '[role="dialog"],[aria-modal="true"],.TUXModal,[class*="TUXModal"],[class*="DivModalContainer"],[data-e2e="share-modal"],[data-e2e="follow-info-popup"],[role="menu"],[role="listbox"]';
+  var GENERIC_SEL = '[role="dialog"],[aria-modal="true"],.TUXModal,[class*="TUXModal"],[class*="DivModalContainer"],[data-e2e="share-modal"],[data-e2e="follow-info-popup"]';
   var COMMENT_SEL = '[class*="DivCommentListContainer"],[data-e2e="comment-list"]';
   var MODAL_TARGETS = 'input,textarea,select,button,a[href],[role="button"],[role="option"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="tab"],[data-e2e="channel-item"],[data-e2e="interest-card"],[data-e2e="bottom-sign-up"],[class*="DivSelectLabel"],[tabindex="0"]';
   var MODAL_CLOSE = '[data-e2e="modal-close-inner-button"],[data-e2e*="modal-close"],[data-e2e="browse-close"],[data-e2e*="close"],[aria-label="Fechar"],[aria-label="Close"],[aria-label*="echar"],[aria-label*="lose"],[class*="DivCloseWrapper"],[class*="CloseButton"],[class*="TUXModal"] [class*="close"]';
@@ -1091,6 +1091,7 @@
           (mode() === 'viewer' && e.getBoundingClientRect().width > window.innerWidth * 0.8))) continue;   // o proprio player nao e um modal
       var rr = e.getBoundingClientRect();
       if (rr.width < 2 || rr.height < 2) continue;
+      if (noPlayer && !floating(e)) continue;
       if (window.getComputedStyle) { var cs = window.getComputedStyle(e); if (cs.visibility === 'hidden' || cs.opacity === '0') continue; }   // o proprio player (video aberto do perfil) nao e um modal
       if (minW) {
         var r = e.getBoundingClientRect();
@@ -1099,6 +1100,15 @@
       res = e;
     }
     return res;
+  }
+  // so conta como aviso o que flutua por cima da pagina: evita confundir pedacos normais do feed com um modal
+  function floating(e) {
+    if (e.getAttribute('aria-modal') === 'true' || /TUXModal/.test(e.className || '')) return true;
+    if (!window.getComputedStyle) return true;
+    for (var i = 0, x = e; x && x !== document.body && i < 5; i++, x = x.parentElement) {
+      if (window.getComputedStyle(x).position === 'fixed') return true;
+    }
+    return false;
   }
   function modal(md) {
     if (modalAt >= 0 && now() - modalAt < 150 && (!modalCache || alive(modalCache))) return modalCache;

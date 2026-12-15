@@ -117,7 +117,7 @@ const cases = [
       let closeClicked = false;
       const html =
         feedHtml() +
-        '<div role="dialog" data-rect="600,300,700,400">' +
+        '<div role="dialog" style="position:fixed" data-rect="600,300,700,400">' +
           '<button data-rect="650,600,200,60">Cancelar</button>' +
           '<button data-rect="1000,600,200,60">Excluir</button>' +
           '<button aria-label="Close" data-rect="1250,310,40,40"></button>' +
@@ -204,7 +204,7 @@ const cases = [
   {
     name: 'g. Dialog without close button: Back sends one Escape; a second Back offers a way out',
     async fn() {
-      const env = load(feedHtml() + '<div role="dialog" data-rect="600,300,700,400"><button data-rect="650,600,200,60">Ok</button></div>', '/foryou');
+      const env = load(feedHtml() + '<div role="dialog" style="position:fixed" data-rect="600,300,700,400"><button data-rect="650,600,200,60">Ok</button></div>', '/foryou');
       try {
         let esc = 0;
         env.document.addEventListener('keydown', (e) => { if (e.keyCode === 27) esc++; });
@@ -237,6 +237,22 @@ const cases = [
           assert.ok(perf.textContent.includes('TikTizen'), '#ttf-perf should contain TikTizen');
           assert.ok(perf.textContent.includes('Info do vídeo'), '#ttf-perf should contain Info do vídeo');
         });
+      } finally {
+        env.close();
+      }
+    }
+  },
+  {
+    name: 'k. A non-floating role=dialog in the page is not treated as a modal; Down still changes video',
+    async fn() {
+      const env = load(feedHtml() + '<div role="dialog" data-rect="600,300,700,400"><button data-rect="650,600,200,60">x</button></div>', '/foryou');
+      try {
+        await env.wait(700);
+        const ring = env.document.getElementById('ttf-ring');
+        assert.ok(!ring || ring.style.display !== 'block', 'focus ring must stay hidden');
+        env.key(406);
+        await env.wait(100);
+        assert.ok(env.document.getElementById('ttf-menu'), 'Blue opens our menu, so no modal is detected');
       } finally {
         env.close();
       }
