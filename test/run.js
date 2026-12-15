@@ -344,6 +344,39 @@ const cases = [
     }
   },
   {
+    name: 'q. One video at a time: the next video gets its address only when Down makes it current',
+    async fn() {
+      const html =
+        '<div id="column-list-container" data-rect="0,0,1920,1080">' +
+          '<article data-e2e="recommend-list-item-container" data-rect="0,0,1920,1080"><video id="v1"></video></article>' +
+          '<article data-e2e="recommend-list-item-container" data-rect="0,1080,1920,1080"><video id="v2"></video></article>' +
+          '<article data-e2e="recommend-list-item-container" data-rect="0,2160,1920,1080"><video id="v3"></video></article>' +
+        '</div>';
+      let top = 0;
+      const env = load(html, '/foryou', (w) => {
+        w.localStorage.setItem('ttf.oneVideo', 'true');
+        Object.defineProperty(w.document.getElementById('column-list-container'), 'scrollTop', { get: () => top, set: (v) => { top = v; }, configurable: true });
+      });
+      try {
+        await env.wait(700);
+        const d = env.document;
+        d.getElementById('v1').src = 'blob:https://www.tiktok.com/a';
+        d.getElementById('v2').src = 'blob:https://www.tiktok.com/b';
+        d.getElementById('v2').setAttribute('src', 'blob:https://www.tiktok.com/b');
+        assert.ok(d.getElementById('v1').getAttribute('src'), 'the video on screen loads normally');
+        assert.strictEqual(d.getElementById('v2').getAttribute('src'), null, 'the next video does not load yet');
+        assert.strictEqual(d.getElementById('v2').src, 'blob:https://www.tiktok.com/b', 'the page still reads the address it set');
+        env.key(40); await env.wait(900);
+        assert.strictEqual(top, 1080, 'Down moved to the next video');
+        assert.strictEqual(d.getElementById('v2').getAttribute('src'), 'blob:https://www.tiktok.com/b', 'the next video got its address');
+        d.getElementById('v1').src = 'blob:https://www.tiktok.com/a';
+        assert.ok(d.getElementById('v1').getAttribute('src'), 'an address already used passes straight through (list remounted)');
+      } finally {
+        env.close();
+      }
+    }
+  },
+  {
     name: 'l. Birthday combobox in the login modal: OK opens it, arrows pick an option, Back closes only the list',
     async fn() {
       const html = feedHtml() +

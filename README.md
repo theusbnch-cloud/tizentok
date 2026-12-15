@@ -36,6 +36,7 @@ Obs.: a opção `evaluateScriptOnDocumentStart` do TizenBrew não é usada de pr
 - **Legendas:** liga/desliga, quando o vídeo tiver
 - **Tema:** escuro (padrão) ou o do TikTok
 - **Rolagem automática:** passa para o próximo vídeo sozinho quando o atual termina (desligada, o vídeo repete como no TikTok). Também no botão **Auto** dos controles. Posts de foto passam depois de 9 s. Com ela ligada, as LIVEs do Para você são puladas
+- **Um vídeo por vez:** ligado na TV (padrão). O TikTok deixa o próximo vídeo já carregado e decodificado; na TV, que tem um decodificador só, isso fazia o vídeo da tela ficar preto, parar ou recomeçar do início. Ligado, o próximo só recebe o vídeo quando você aperta ▼ (a troca espera no máximo 0,6 s ele ficar pronto)
 - **Animação:** automática (desliga sozinha se a TV não der conta), ligada ou desligada
 - **Qualidade:** automática, economia ou padrão do TikTok
 - **Barra no vídeo:** visível ou escondida
@@ -63,7 +64,9 @@ Sem conta, o TikTok pede login de tempos em tempos. Voltar = **Pular**; depois e
 
 O avatar e as imagens começam a carregar antes de você chegar neles, e a TV já abre a conexão com os servidores de vídeo e imagem do TikTok. Nas grades (busca, perfil, Explorar) as miniaturas das próximas três telas carregam antes de você rolar até elas. A busca é feita pela própria caixa de pesquisa do TikTok, sem recarregar a página, e o ciclo do módulo roda no começo de cada quadro da tela, para não fazer a TV recalcular a página duas vezes.
 
-Nas TVs com Tizen 6.5 (Chromium 85), o módulo traduz para o navegador antigo as regras de layout novas que o TikTok usa (`inset`, `padding-inline`…): sem isso, a coluna de curtidas caía em cima da descrição e partes da página iam para baixo da barra lateral. Na TV o módulo **não** força o carregamento do próximo vídeo: as TVs Samsung costumam ter um decodificador de vídeo só, e outro vídeo carregando fazia o atual pausar logo depois de começar.
+Nas TVs com Tizen 6.5 (Chromium 85), o módulo traduz para o navegador antigo as regras de layout novas que o TikTok usa (`inset`, `padding-inline`…): sem isso, a coluna de curtidas caía em cima da descrição e partes da página iam para baixo da barra lateral. Na TV o módulo **não** força o carregamento do próximo vídeo e, com **Um vídeo por vez**, também não deixa o TikTok fazer isso: as TVs Samsung costumam ter um decodificador de vídeo só, e outro vídeo carregando fazia o atual ficar preto, pausar ou recomeçar logo depois de começar. Isso também diminui pela metade o vídeo guardado na memória.
+
+As bolinhas de carregamento no vídeo são as do próprio TikTok; as do módulo só aparecem nas telas em que ele não mostra nada (grades). Se a memória do navegador passar de 80% do limite, o módulo recarrega a página na próxima troca de vídeo, antes de a TV congelar (linha **Memória** do painel de desempenho).
 
 Se o vídeo pausar sem você ter pedido, o módulo volta a tocar sozinho (a pausa pelo botão Play continua valendo). Se a TV barrar o som automático, ele toca sem som e avisa. A linha **Pausas retomadas** do painel de desempenho conta quantas vezes isso aconteceu, e a linha **Módulo** mostra quanto o TikTizen gasta da TV por ciclo. O painel de desempenho mostra em **Info do vídeo** quanto tempo o curtir e o avatar levam para aparecer depois que o vídeo começa.
 

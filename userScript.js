@@ -161,7 +161,7 @@
   if (window.__ttFluido) return;
   window.__ttFluido = true;
 
-  var VERSION = '3.5.0';
+  var VERSION = '3.5.1';
   var T = { s: window.performance.now() };   // marcos da abertura, em ms desde o inicio da navegacao
   // Tela de abertura so ao abrir o app: busca, perfil e recarregar mostram so as bolinhas de carregamento
   var COLD = true;
@@ -422,6 +422,63 @@
   // TVs Samsung costumam ter um decodificador de video so: outro video carregando "rouba" o do atual,
   // que pausa sozinho logo depois de comecar. Na TV nao forca o carregamento dos proximos.
   var TIZEN = /Tizen/i.test(navigator.userAgent || '');
+  // ---------- um video por vez (TV) ----------
+  // O TikTok deixa o proximo video ja carregado e decodificado (parado no primeiro quadro, sem som). Na TV o
+  // decodificador e um so: quando o proximo o pega, o da tela fica preto ou para e depois recomeca do inicio.
+  // Aqui o endereco do video de fora da tela fica guardado e so vai para o player quando ele vira o da tela.
+  var oneVideo = load('oneVideo', TIZEN), heldN = 0;
+  var MEDIA = window.HTMLMediaElement && HTMLMediaElement.prototype;
+  var srcDesc = MEDIA && Object.getOwnPropertyDescriptor(MEDIA, 'src');
+  var setAttr0 = Element.prototype.setAttribute, play0 = MEDIA && MEDIA.play;
+  function feedArticle(v) { return v.closest ? v.closest('article[data-e2e="recommend-list-item-container"]') : null; }
+  // endereco que ja foi para um player (o TikTok remonta a lista e poe o mesmo video em outro elemento): passa direto
+  var srcSeen = {}, srcSeenN = 0;
+  function seen(url) { if (!srcSeen[url]) { if (++srcSeenN > 300) { srcSeen = {}; srcSeenN = 1; } srcSeen[url] = 1; } }
+  function mustHold(v, url) {
+    if (!oneVideo || v.tagName !== 'VIDEO' || (url && srcSeen[url])) return false;
+    var a = feedArticle(v);
+    if (!a) return !v.isConnected && !!getList();      // criado fora da pagina, no feed: espera ser colocado
+    return a !== currentItem();
+  }
+  function hold(v, url) {
+    if (v.__ttfSrc == null) heldN++;
+    v.__ttfSrc = url;
+  }
+  function release(v) {
+    if (!v || v.__ttfSrc == null) return false;
+    var url = v.__ttfSrc;
+    v.__ttfSrc = null; heldN--; seen(url);
+    srcDesc.set.call(v, url);
+    return true;
+  }
+  function releaseCurrent() {
+    if (!heldN) return;
+    var it = currentItem(), v = it && $('video', it);
+    if (v && release(v) && !userPaused) playIt(v);
+  }
+  if (MEDIA && srcDesc && srcDesc.set && play0) {
+    Object.defineProperty(MEDIA, 'src', {
+      configurable: true, enumerable: srcDesc.enumerable,
+      get: function () { return this.__ttfSrc != null ? this.__ttfSrc : srcDesc.get.call(this); },
+      set: function (url) {
+        if (url && mustHold(this, String(url))) { hold(this, String(url)); return; }
+        if (this.__ttfSrc != null) { this.__ttfSrc = null; heldN--; }
+        if (url) seen(String(url));
+        srcDesc.set.call(this, url);
+      }
+    });
+    Element.prototype.setAttribute = function (n, val) {
+      if (this.tagName === 'VIDEO' && String(n).toLowerCase() === 'src' && val) { if (mustHold(this, String(val))) { hold(this, String(val)); return; } seen(String(val)); }
+      return setAttr0.apply(this, arguments);
+    };
+    MEDIA.play = function () {
+      if (this.__ttfSrc != null) {
+        if (mustHold(this)) return Promise.resolve();      // o "aquecimento" do proximo video: fica para quando ele entrar
+        release(this);
+      }
+      return play0.apply(this, arguments);
+    };
+  }
   // adianta imagens (avatar/capas) e, fora da TV, o preload do proximo video
   function eagerMedia(cur) {
     var l = getList();
@@ -462,6 +519,7 @@
   var watchTimer, waitTimer;
 
   function go(dir) {
+    if (memHigh) { memHigh = false; toast('Liberando memória da TV…', 3000); setTimeout(function () { location.reload(); }, 300); return; }
     userPaused = false;
     var l = getList();
     if (!l) { fallbackGo(dir); return; }
@@ -472,7 +530,23 @@
     if (i < 0) { toast('Este é o primeiro vídeo'); return; }
     if (i >= items.length) { waitMore(l, items.length); return; }
     stopWaiting();
+    var nv = oneVideo && $('video', items[i]);
+    if (nv && nv.__ttfSrc != null) { prepJump(l, items[i], dir, nv); return; }
     jump(l, items[i], dir);
+  }
+  // o proximo video estava guardado: entrega o endereco, espera ele ficar pronto (no maximo 0,6 s) e so entao troca.
+  // O TikTok espera achar o proximo ja pronto; trocando antes, ele remontava a lista e o anterior voltava do inicio.
+  var prepAt = 0;
+  function prepJump(l, item, dir, nv) {
+    if (prepAt && now() - prepAt < 900) return;        // ja trocando
+    prepAt = now();
+    var cv = currentVideo();
+    if (cv && !cv.paused) { try { cv.pause(); } catch (e) { /* segue */ } }   // o decodificador fica para o proximo
+    release(nv);
+    (function wait() {
+      if (nv.readyState >= 2 || now() - prepAt > 600 || !alive(nv)) { prepAt = 0; jump(l, item, dir); return; }
+      setTimeout(wait, 40);
+    })();
   }
 
   function jump(l, item, dir) {
@@ -693,6 +767,7 @@
     var rec = { v: v, all: all };
     apply(rec);
     records.push(rec);
+    if (records.length > 60) records.splice(0, records.length - 60);   // so os proximos importam: os antigos so ocupavam memoria
     if (preconnectCount < 10) {                 // a lista chega antes do video: a conexao ja fica pronta quando ele tocar
       var pick = (v.bitrateInfo && v.bitrateInfo[0]) || all[0], ul = pick && pick.PlayAddr && pick.PlayAddr.UrlList;
       if (ul && ul[0]) preconnect(ul[0]);
@@ -756,7 +831,15 @@
     if (v.getVideoPlaybackQuality) { var q = v.getVideoPlaybackQuality(); return [q.totalVideoFrames, q.droppedVideoFrames]; }
     return [v.webkitDecodedFrameCount || 0, v.webkitDroppedFrameCount || 0];
   }
+  // memoria do navegador: perto do limite a TV congela; recarrega na proxima troca de video, antes de travar
+  var memHigh = false;
+  function memInfo() {
+    var m = performance.memory;
+    return m && m.jsHeapSizeLimit ? { used: m.usedJSHeapSize / 1048576, lim: m.jsHeapSizeLimit / 1048576 } : null;
+  }
   function sample() {
+    var mi = memInfo();
+    if (mi && mi.used > mi.lim * 0.8 && !memHigh) { memHigh = true; noteErr('memória ' + Math.round(mi.used) + ' de ' + Math.round(mi.lim) + ' MB', 'mem'); }
     var v = document.hidden ? null : currentVideo();
     if (!v || v.paused || v.seeking) { perf.v = null; return; }
     var f = frames(v), t = v.currentTime;
@@ -801,6 +884,7 @@
       '\nAbertura: script ' + ms(T.s) + ' · menu ' + ms(T.n) + ' · lista ' + ms(T.l) + ' · vídeo ' + ms(T.v) +
       '\nAjuste de qualidade: ' + Math.round(tuneMs) + ' ms no total' +
       '\nMódulo: ' + (workN ? (workSum / workN).toFixed(1) : '–') + ' ms por ciclo (máx ' + Math.round(workMax) + ')   Pausas retomadas: ' + resumes +
+      (memInfo() ? '\nMemória: ' + Math.round(memInfo().used) + ' de ' + Math.round(memInfo().lim) + ' MB   Vídeo guardado: ' + (oneVideo ? heldN : 'desligado') : '') +
       '\nNavegador: Chromium ' + chromeVer() + tizenVer();
   }
   // a TV nao escreve "Chrome/": o UA do Tizen e "... (KHTML, like Gecko) 94.0.4606.31/7.0 TV Safari/537.36"
@@ -894,7 +978,7 @@
   window.__ttf = { version: VERSION, diag: function () { try { return diagText(); } catch (e) { return 'erro: ' + e.message; } },
     state: function () { return { mode: mode(), modal: (modal(), modalKind), focus: focusEl ? (focusEl.textContent || focusEl.tagName).slice(0, 40) : '', focusHref: focusEl && focusEl.getAttribute ? focusEl.getAttribute('href') || '' : '',
       targets: (function () { var m = modal(); return m ? modalTargets(m).map(function (e) { return (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 30); }) : []; })(),
-      nav: navOpen(), menu: !!menuEl, ctl: ctlFull, dlg: !!dlgEl, search: !!searchEl, errors: errors, errLog: errLog.slice(), lastMs: lastMs.slice(), infoMs: infoMs.slice(), resumes: resumes, spaWay: spaWay, load: !!loadEl && loadEl.style.display === 'block', workAvg: workN ? workSum / workN : 0, workMax: workMax, workParts: (function () { var o = {}; for (var k in parts) o[k] = Math.round(parts[k]); return o; })(), T: T }; } };
+      nav: navOpen(), menu: !!menuEl, ctl: ctlFull, dlg: !!dlgEl, search: !!searchEl, errors: errors, errLog: errLog.slice(), lastMs: lastMs.slice(), infoMs: infoMs.slice(), resumes: resumes, held: heldN, oneVideo: oneVideo, spaWay: spaWay, load: !!loadEl && loadEl.style.display === 'block', workAvg: workN ? workSum / workN : 0, workMax: workMax, workParts: (function () { var o = {}; for (var k in parts) o[k] = Math.round(parts[k]); return o; })(), T: T }; } };
 
   var readEl = null, readBox = null;
   function openRead() {
@@ -953,6 +1037,11 @@
     }],
     [function () { return 'Rolagem automática: ' + (autoNext ? 'ligada' : 'desligada'); }, function () {
       toggleAuto();
+    }, 1],
+    [function () { return 'Um vídeo por vez: ' + (oneVideo ? 'ligado' : 'desligado'); }, function () {
+      oneVideo = !oneVideo; save('oneVideo', oneVideo);
+      if (!oneVideo) { var vs = $$('video'); for (var i = 0; i < vs.length; i++) release(vs[i]); }
+      toast(oneVideo ? 'O próximo vídeo só carrega quando entrar na tela' : 'O TikTok volta a deixar o próximo vídeo pronto', 3000);
     }, 1],
     [function () { return 'Animação: ' + animName(); }, function () {
       anim = anim === 'auto' ? 'on' : anim === 'on' ? 'off' : 'auto'; save('anim', anim);
@@ -1280,7 +1369,11 @@
     placeRing();
   }
   var gridCache = null, gridAt = 0;
-  window.addEventListener('scroll', function () { if (focusEl) placeRing(); }, true);   // a lista vale por um instante mesmo rolando
+  var relQueued = false;
+  window.addEventListener('scroll', function () {
+    if (focusEl) placeRing();
+    if (heldN && !relQueued) { relQueued = true; requestAnimationFrame(function () { relQueued = false; releaseCurrent(); }); }
+  }, true);   // a lista vale por um instante mesmo rolando
 
   function spatial(list, dir) {
     var a = focusEl.getBoundingClientRect(), best = null, bestS = Infinity;
@@ -2170,6 +2263,7 @@
     lap('bolinhas');
     if (md === 'grid' && beat % 2 === 0) eagerGrid();
     lap('miniaturas');
+    if (heldN) releaseCurrent();
     if (beat % 2 === 1) keepPlaying();           // a cada 1 s
     if (logicalOn && beat % 4 === 2) logicalTags();   // Chromium 85: folhas novas do TikTok
     if (++beat % 4 === 0) sample();             // a cada 2 s
@@ -2196,15 +2290,11 @@
       if (gridHasContent() || now() - urlAt > 12000) { loadDone = location.href; return false; }
       return true;
     }
-    if (md === 'feed' || md === 'viewer') {
-      var v = currentVideo();
-      if (!v) return md === 'feed' ? !getList() : false;
-      return !userPaused && !v.error && v.readyState < 3 && !(v.paused && v.readyState >= 2);
-    }
-    return false;
+    return false;                                  // no video: o TikTok mostra as bolinhas dele no centro
   }
   function paintLoad(md, m) {
     var need = needLoad(md, m);
+    if (need) { var tl = $('[class*="StyledLoading"]'); if (tl && shown(tl)) need = false; }   // a do TikTok ja esta na tela
     if (need && !loadSince) loadSince = now();
     if (!need) loadSince = 0;
     var show = need && now() - loadSince > 350;     // carregamento rapido nem pisca
@@ -2252,6 +2342,7 @@
     if (md !== 'feed' && md !== 'viewer') return false;
     if (userPaused || document.hidden || !navigator.onLine || searchEl || menuEl || diagEl || readEl || dlgEl || navOpen() || modal(md)) return false;
     if (!v || !alive(v) || v.ended || v.error) return false;
+    if (prepAt && now() - prepAt < 900) return false;   // trocando de video
     if (isFinite(v.duration) && v.duration > 0 && v.duration - v.currentTime < 0.4) return false;   // fim do video
     return v === currentVideo();
   }
