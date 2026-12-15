@@ -354,7 +354,7 @@ const cases = [
         '</div>';
       let top = 0;
       const env = load(html, '/foryou', (w) => {
-        w.localStorage.setItem('ttf.oneVideo', 'true');
+        w.localStorage.setItem('ttf.oneVideo2', 'true');
         Object.defineProperty(w.document.getElementById('column-list-container'), 'scrollTop', { get: () => top, set: (v) => { top = v; }, configurable: true });
       });
       try {

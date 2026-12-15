@@ -161,7 +161,7 @@
   if (window.__ttFluido) return;
   window.__ttFluido = true;
 
-  var VERSION = '3.5.2';
+  var VERSION = '3.5.3';
   var T = { s: window.performance.now() };   // marcos da abertura, em ms desde o inicio da navegacao
   // Tela de abertura so ao abrir o app: busca, perfil e recarregar mostram so as bolinhas de carregamento
   var COLD = true;
@@ -434,6 +434,34 @@
     if (trail.length > 40) trail.shift();
     try { localStorage.setItem('ttf.trail', JSON.stringify(trail)); } catch (e) { /* cheio */ }
   }
+  // cada <video>: posicao (A=atual, +1 proximo, -1 anterior, x fora da lista), endereco (S tem, H guardado, - nenhum),
+  // readyState, P tocando / p parado, MediaSource (o aberto, e encerrado, c fechado), segundos guardados
+  function vidState() {
+    var vs = document.getElementsByTagName('video'), out = [], open = 0, cur = null;
+    try { cur = currentItem(); } catch (e) { /* cedo */ }
+    var items = [];
+    try { var l = getList(); items = l ? getItems(l) : []; } catch (e2) { /* cedo */ }
+    var ci = items.indexOf(cur);
+    for (var i = 0; i < vs.length; i++) {
+      var v = vs[i], a = v.closest ? v.closest('article') : null, ai = items.indexOf(a), pos;
+      pos = ai < 0 ? 'x' : ai === ci ? 'A' : (ai > ci ? '+' : '') + (ai - ci);
+      var ms = v.__ttfMs, mst = ms ? (ms.readyState || '?').charAt(0) : '-';
+      if (mst === 'o' || mst === 'e') open++;
+      var b = 0; try { for (var k = 0; k < v.buffered.length; k++) b += v.buffered.end(k) - v.buffered.start(k); } catch (e3) { /* sem */ }
+      out.push(pos + ':' + (v.__ttfSrc != null ? 'H' : v.currentSrc || v.getAttribute('src') ? 'S' : '-') + v.readyState + (v.paused ? 'p' : 'P') + mst + Math.round(b));
+    }
+    return out.join(' ') + ' · fontes abertas ' + open;
+  }
+  var watchUntil = 0;
+  function watchMedia() { watchUntil = now() + 3000; }
+  ['loadedmetadata', 'canplay', 'playing', 'pause', 'emptied', 'stalled'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) {
+      var v = e.target; if (!v || v.tagName !== 'VIDEO' || now() > watchUntil) return;
+      var a = v.closest ? v.closest('article') : null, it = null;
+      try { it = currentItem(); } catch (e2) { /* cedo */ }
+      mark('  ' + ev + ' ' + (a && a === it ? 'atual' : 'outro') + ' rs' + v.readyState);
+    }, true);
+  });
   document.addEventListener('visibilitychange', function () { save('clean', document.hidden ? '1' : '0'); });
   window.addEventListener('pagehide', function () { save('clean', '1'); });
   window.addEventListener('beforeunload', function () { save('clean', '1'); });
@@ -452,7 +480,7 @@
   // Com isto, guarda no maximo ~30 s a frente do ponto atual; volta a guardar quando sobram ~20 s.
   var bufCap = load('bufCap', TIZEN), BUF_AHEAD = 30, BUF_RESUME = 20, capQ = [], capN = 0;
   var urlMs = {}, SBP = window.SourceBuffer && SourceBuffer.prototype, MSP = window.MediaSource && MediaSource.prototype;
-  function attach(v, url) { var ms = urlMs[url]; if (ms) { ms.__ttfV = v; delete urlMs[url]; } }
+  function attach(v, url) { var ms = urlMs[url]; if (ms) { ms.__ttfV = v; v.__ttfMs = ms; delete urlMs[url]; } }
   function aheadOf(sb) {
     var v = sb.__ttfMs && sb.__ttfMs.__ttfV;
     if (!v) return 0;
@@ -502,7 +530,7 @@
   // O TikTok deixa o proximo video ja carregado e decodificado (parado no primeiro quadro, sem som). Na TV o
   // decodificador e um so: quando o proximo o pega, o da tela fica preto ou para e depois recomeca do inicio.
   // Aqui o endereco do video de fora da tela fica guardado e so vai para o player quando ele vira o da tela.
-  var oneVideo = load('oneVideo', TIZEN), heldN = 0;
+  var oneVideo = load('oneVideo2', false), heldN = 0;   // 3.5.3: desligado; na TV o app caiu logo ao liberar o video guardado
   var MEDIA = window.HTMLMediaElement && HTMLMediaElement.prototype;
   var srcDesc = MEDIA && Object.getOwnPropertyDescriptor(MEDIA, 'src');
   var setAttr0 = Element.prototype.setAttribute, play0 = MEDIA && MEDIA.play;
@@ -526,7 +554,7 @@
     v.__ttfSrc = null; heldN--; seen(url);
     attach(v, url);
     srcDesc.set.call(v, url);
-    mark('vídeo liberado (memória ' + heapMB() + ' MB)');
+    mark('vídeo liberado · ' + vidState()); watchMedia();
     return true;
   }
   function releaseCurrent() {
@@ -629,7 +657,7 @@
 
   function jump(l, item, dir) {
     var t0 = now();
-    mark('troca ' + (dir > 0 ? '▼' : '▲') + ' (memória ' + heapMB() + ' MB, vídeos ' + document.getElementsByTagName('video').length + ')');
+    mark('troca ' + (dir > 0 ? '▼' : '▲') + ' · ' + vidState()); watchMedia();
     noteVideoChange();
     ctlFull = false;
     showBar(0);
@@ -923,7 +951,7 @@
       memMarkAt = now();
       var cv0 = currentVideo(), ah = 0;
       if (cv0) { var bb = cv0.buffered; for (var q = 0; q < bb.length; q++) if (bb.start(q) <= cv0.currentTime + 0.5 && bb.end(q) > cv0.currentTime) ah = bb.end(q) - cv0.currentTime; }
-      mark('memória ' + heapMB() + ' MB · adiantado ' + Math.round(ah) + ' s · segurados ' + capN);
+      mark('adiantado ' + Math.round(ah) + ' s · segurados ' + capN + ' · ' + vidState());
     }
     if (mi && (mi.used > mi.lim * 0.8 || mi.used > 600) && !memHigh) { memHigh = true; noteErr('memória ' + Math.round(mi.used) + ' de ' + Math.round(mi.lim) + ' MB', 'mem'); }
     var v = document.hidden ? null : currentVideo();
@@ -970,7 +998,7 @@
       '\nAbertura: script ' + ms(T.s) + ' · menu ' + ms(T.n) + ' · lista ' + ms(T.l) + ' · vídeo ' + ms(T.v) +
       '\nAjuste de qualidade: ' + Math.round(tuneMs) + ' ms no total' +
       '\nMódulo: ' + (workN ? (workSum / workN).toFixed(1) : '–') + ' ms por ciclo (máx ' + Math.round(workMax) + ')   Pausas retomadas: ' + resumes +
-      (memInfo() ? '\nMemória: ' + Math.round(memInfo().used) + ' de ' + Math.round(memInfo().lim) + ' MB   Vídeo guardado: ' + (oneVideo ? heldN : 'desligado') : '') +
+      (memInfo() ? '\nJS (aprox.): ' + Math.round(memInfo().used) + ' de ' + Math.round(memInfo().lim) + ' MB   Vídeo guardado: ' + (oneVideo ? heldN : 'desligado') : '') +
       '\nNavegador: Chromium ' + chromeVer() + tizenVer();
   }
   // a TV nao escreve "Chrome/": o UA do Tizen e "... (KHTML, like Gecko) 94.0.4606.31/7.0 TV Safari/537.36"
@@ -1058,7 +1086,7 @@
       '',
       'Erros (' + errors + '):' + (errLog.length ? '\n  ' + errLog.join('\n  ') : ' nenhum')
     ]).concat(prevTrail && prevTrail.length ? ['', 'A sessão anterior fechou sozinha. Últimas ações antes disso:'].concat(prevTrail.slice(-15).map(function (x) { return '  ' + x; })) : [])
-      .concat(['', 'Agora: memória ' + heapMB() + ' MB · vídeo guardado ' + (oneVideo ? heldN : 'desligado') + ' · buffer ' + (bufCap ? 'limitado (' + capN + ' esperas)' : 'livre')]);
+      .concat(['', 'Agora: JS ~' + heapMB() + ' MB (aprox.) · ' + vidState() + ' · vídeo guardado ' + (oneVideo ? heldN : 'desligado') + ' · buffer ' + (bufCap ? 'limitado (' + capN + ' esperas)' : 'livre')]);
     return lines.join('\n');
   }
   // leitura para o simulador de TV (e2e/): estado em texto, sem efeito na pagina
@@ -1126,7 +1154,7 @@
       toggleAuto();
     }, 1],
     [function () { return 'Um vídeo por vez: ' + (oneVideo ? 'ligado' : 'desligado'); }, function () {
-      oneVideo = !oneVideo; save('oneVideo', oneVideo);
+      oneVideo = !oneVideo; save('oneVideo2', oneVideo);
       if (!oneVideo) { var vs = $$('video'); for (var i = 0; i < vs.length; i++) release(vs[i]); }
       toast(oneVideo ? 'O próximo vídeo só carrega quando entrar na tela' : 'O TikTok volta a deixar o próximo vídeo pronto', 3000);
     }, 1],
