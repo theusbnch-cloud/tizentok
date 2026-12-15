@@ -54,7 +54,7 @@ Ao atualizar o módulo, o que foi aprendido sobre a TV (limite de qualidade, ani
 
 Qualquer janela que o TikTok abre por cima (login, aniversário, termos, cookies, interesses, comentários, compartilhar, denúncia, lista de seguidores, verificação) recebe o foco sozinha: as setas andam só dentro dela e o Voltar fecha.
 
-Sem conta, o TikTok pede login de tempos em tempos. Voltar = **Pular**; depois ele pede a data de nascimento (OK abre Mês/Dia/Ano, ▲▼ escolhem, OK confirma, ► vai para o próximo campo) e os termos. Para entrar na conta, use **Entrar** na barra lateral: abre a página do QR code, que carrega bem na TV (o QR dentro da janelinha do TikTok podia ficar girando para sempre). Na verificação (captcha), que não dá para resolver com o controle, o Voltar oferece recarregar ou voltar ao início. Se o TikTok não carregar em 15 s, aparece um aviso com Recarregar e Diagnóstico.
+Sem conta, o TikTok pede login de tempos em tempos. Voltar = **Pular**; depois ele pede a data de nascimento (OK abre Mês/Dia/Ano, ▲▼ escolhem, OK confirma, ► vai para o próximo campo) e os termos. Para entrar na conta, use **Entrar** na barra lateral: abre a página inteira do QR code (no simulador de TV ela carrega; o QR dentro da janelinha do TikTok podia ficar girando para sempre). Se o Pular não responder, o segundo Voltar esconde o aviso de login. Na verificação (captcha), que não dá para resolver com o controle, o Voltar oferece recarregar ou voltar ao início. Se o TikTok não carregar em 15 s, aparece um aviso com Recarregar e Diagnóstico.
 
 ## Velocidade
 

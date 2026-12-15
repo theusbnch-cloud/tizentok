@@ -219,6 +219,22 @@ async function main() {
   await step('desempenho-fechar', async () => { await key('red'); });
   await step('diagnostico', async () => page.evaluate(() => window.__ttf ? window.__ttf.diag() : 'sem __ttf'));
 
+  // comentarios pelos controles: OK -> ate Comentarios -> OK; o painel tem de virar um aviso navegavel
+  await step('comentarios-abrir', async () => {
+    await key('ok'); await sleep(300);
+    const names = await page.evaluate(() => Array.prototype.map.call(document.querySelectorAll('#ttf-ctl .b'), (b) => b.textContent.trim()));
+    const ci = names.indexOf('Comentários');
+    for (let i = 0; i < ci; i++) await key('right');
+    await key('ok'); await sleep(2500);
+    const st = await state();
+    const kind = st.ttf && st.ttf.modal;
+    if (kind !== 'comments' && kind !== 'login' && kind !== 'generic') find('Comentarios nao abriu um painel navegavel (modal=' + kind + ')');
+    return { kind, targets: (st.ttf.targets || []).length };
+  });
+  await step('comentarios-baixo', async () => { await key('down'); await key('down'); await sleep(500); return { foco: ((await state()).ttf || {}).focus }; });
+  await step('comentarios-voltar', async () => { await key('back'); await sleep(1500); const k = ((await state()).ttf || {}).modal; if (k === 'comments') find('Voltar nao fechou os comentarios'); return { modal: k }; });
+  await resolveModals('comentarios');
+
   // avanco automatico: liga a opcao e leva o video para o fim
   await step('auto-avanco', async () => {
     await key('blue'); await sleep(300);           // Opcoes -> "Ao terminar" -> proximo video, pelo controle
@@ -252,6 +268,37 @@ async function main() {
   await step('video-aberto-baixo', async () => { await key('down'); await sleep(3000); });
   await step('video-aberto-voltar', async () => { await key('back'); await sleep(3000); });
 
+  // perfil aberto direto pelo endereco: grade, video aberto, ▼ no video, Voltar
+  async function clearGate() {                   // so no teste: tira o aviso de visitante sem responder nada
+    await page.evaluate(() => { ['[class*="DivModalContainer"]', '[class*="PCBackdrop"]', '[class*="tux-modal"]'].forEach(function (q) { Array.prototype.forEach.call(document.querySelectorAll(q), function (e) { if (e.parentNode) e.parentNode.removeChild(e); }); }); }).catch(() => {});
+    await sleep(1200);
+  }
+  await step('perfil-abrir', async () => { await page.goto('https://www.tiktok.com/@tiktok', { waitUntil: 'domcontentloaded', timeout: 60000 }); await sleep(9000); await clearGate(); });
+  await step('perfil-foco', async () => {
+    let st = await state();
+    for (let i = 0; i < 10 && !/\/(video|photo)\//.test((st.ttf || {}).focusHref || ''); i++) { await sleep(800); st = await state(); }
+    const href = (st.ttf || {}).focusHref || '';
+    if (!/\/(video|photo)\//.test(href)) find('perfil: o foco nao foi para o primeiro video (' + href + ')');
+    return { href, ring: !!st.ring };
+  });
+  await step('perfil-direita', async () => {
+    const a = ((await state()).ttf || {}).focusHref; await key('right'); await sleep(400);
+    const b = ((await state()).ttf || {}).focusHref; if (a === b) find('perfil: ► nao moveu o foco'); return { a, b };
+  });
+  await step('perfil-ok', async () => {
+    await key('ok'); await sleep(5000); await clearGate();
+    const st = await state(); if (!/\/(video|photo)\//.test(st.path)) find('perfil: OK nao abriu o video (' + st.path + ')');
+    return { path: st.path, mode: st.ttf && st.ttf.mode };
+  });
+  await step('video-baixo', async () => {
+    const a = (await state()).path; await key('down'); await sleep(4000);
+    const b = (await state()).path; if (a === b) find('video aberto: ▼ nao trocou de video'); return { a, b };
+  });
+  await step('video-voltar', async () => {
+    await key('back'); await sleep(4000);
+    const st = await state(); if (/\/(video|photo)\//.test(st.path)) find('video aberto: Voltar nao saiu do video (' + st.path + ')');
+    return { path: st.path };
+  });
   await step('fim', async () => { await sleep(500); });
   report.totalMs = Date.now() - tStart;
   // resumo: os numeros que importam para a TV

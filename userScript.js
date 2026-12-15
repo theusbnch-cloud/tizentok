@@ -88,7 +88,8 @@
     '#ttf-nav *,#ttf-menu *,#ttf-search *,#ttf-ctl *,#ttf-dlg *,#ttf-diag *,#ttf-read *,#ttf-ring{transition:none!important}' +
     'html,body{cursor:none!important;background:#000!important}' +
     '[data-e2e="anchoring-description-layer"],[data-e2e="anchoring-engagement-vertical"]{zoom:1.35}' +
-    '#ttf-ring{position:fixed;display:none;z-index:2147483646;border:5px solid #fff;border-radius:14px;pointer-events:none;box-sizing:border-box}' +
+    '#ttf-ring{position:fixed;display:none;z-index:2147483646;border:5px solid #fff;border-radius:14px;pointer-events:none;box-sizing:border-box;' +
+      'box-shadow:0 0 0 4px #000!important}' +       // borda escura por fora: o anel aparece tambem sobre fundo branco
     '#ttf-nav{position:fixed;z-index:2147483645;left:0;top:0;bottom:0;width:104px;display:block;overflow:hidden;' +
       'background:#000;border-right:1px solid #222;color:#fff;font:600 26px/1 sans-serif;box-sizing:border-box}' +
     '#ttf-nav .logo{position:absolute;left:0;right:0;top:28px;height:44px;text-align:center}' +
@@ -709,7 +710,7 @@
   }
   // leitura para o simulador de TV (e2e/): estado em texto, sem efeito na pagina
   window.__ttf = { version: VERSION, diag: function () { try { return diagText(); } catch (e) { return 'erro: ' + e.message; } },
-    state: function () { return { mode: mode(), modal: (modal(), modalKind), focus: focusEl ? (focusEl.textContent || focusEl.tagName).slice(0, 40) : '',
+    state: function () { return { mode: mode(), modal: (modal(), modalKind), focus: focusEl ? (focusEl.textContent || focusEl.tagName).slice(0, 40) : '', focusHref: focusEl && focusEl.getAttribute ? focusEl.getAttribute('href') || '' : '',
       targets: (function () { var m = modal(); return m ? modalTargets(m).map(function (e) { return (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 30); }) : []; })(),
       nav: navOpen(), menu: !!menuEl, ctl: ctlFull, dlg: !!dlgEl, search: !!searchEl, errors: errors, errLog: errLog.slice(), lastMs: lastMs.slice(), infoMs: infoMs.slice(), T: T }; } };
 
@@ -1327,7 +1328,7 @@
     try { target.dispatchEvent(ev); } catch (e3) {}
     ownEsc = false;
   }
-  var backStuck = null, backStuckAt = 0;
+  var backStuck = null, backStuckAt = 0, skipTried = null, skipAt = 0;
   function modalBack(m) {
     // segundo Voltar no mesmo aviso que nao fechou: sempre ha uma saida
     if (backStuck === m && now() - backStuckAt < 4000 && !loginPage()) {
@@ -1351,7 +1352,15 @@
     if (ol) { hit(ol); setFocus(ol); clearModal(); return; }
     if (modalKind === 'login') {                 // login de visitante: Pular e o caminho do proprio TikTok
       var sk = modalTargets(m).filter(function (e) { return SKIP_TXT.test(e.textContent.trim()); })[0];
-      if (sk) { hit(sk); clearModal(); return; }
+      if (sk && skipTried === m && now() - skipAt < 8000) {
+        // o Pular ja foi apertado e o mesmo login continua (o TikTok nao respondeu): esconde so aqui na TV
+        var shell = m.closest('[class*="DivModalContainer"]') || m;
+        shell.style.setProperty('display', 'none', 'important');
+        skipTried = null; clearModal(); setFocus(null);
+        toast('Aviso de login escondido. Para entrar: Entrar na barra lateral', 3500);
+        return;
+      }
+      if (sk) { skipTried = m; skipAt = now(); hit(sk); clearModal(); return; }
     }
     if (modalKind === 'cookie') {
       var bs = m.shadowRoot ? $$('button,[role="button"]', m.shadowRoot).filter(shown) : [];

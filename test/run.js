@@ -292,6 +292,29 @@ const cases = [
     }
   },
   {
+    name: 'm. Login whose Pular does nothing: second Back hides it and the remote is free again',
+    async fn() {
+      const html = feedHtml() +
+        '<div class="css-x-DivModalContainer" style="position:fixed" data-rect="0,0,1920,1080">' +
+          '<div id="loginModalContentContainer" data-rect="740,250,440,560">' +
+            '<div role="button" data-rect="1100,270,60,30">Pular</div><div role="button" data-rect="800,500,300,50">Usar c\u00f3digo QR</div>' +
+          '</div></div>';
+      const env = load(html, '/foryou');
+      try {
+        await env.wait(700);
+        env.key(10009); await env.wait(400);      // Pular (nao faz nada)
+        env.key(10009); await env.wait(400);      // ainda la: esconde
+        const shell = env.document.querySelector('[class*="DivModalContainer"]');
+        assert.strictEqual(shell.style.display, 'none', 'login container hidden');
+        await env.wait(600);
+        env.key(406); await env.wait(150);
+        assert.ok(env.document.getElementById('ttf-menu'), 'remote is free: Blue opens our menu');
+      } finally {
+        env.close();
+      }
+    }
+  },
+  {
     name: 'i. Blue opens the options menu; Diagnóstico opens #ttf-diag; Back closes it',
     async fn() {
       const env = load(feedHtml(), '/foryou');
