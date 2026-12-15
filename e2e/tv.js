@@ -235,7 +235,7 @@ async function main() {
           var v = cur && cur.querySelector('video'); if (!v) return 'sem video';
           var ah = 0, b = v.buffered; for (var k = 0; k < b.length; k++) if (b.start(k) <= v.currentTime + 0.5 && b.end(k) > v.currentTime) ah = b.end(k) - v.currentTime;
           var st = window.__ttf.state();
-          return 't=' + v.currentTime.toFixed(1) + '/' + Math.round(v.duration) + ' adiantado=' + ah.toFixed(0) + ' rs=' + v.readyState + (v.paused ? ' PAUSADO' : '') + ' esperas=' + st.cap + ' fila=' + st.capQ;
+          return 't=' + v.currentTime.toFixed(1) + '/' + Math.round(v.duration) + ' adiantado=' + ah.toFixed(0) + ' rs=' + v.readyState + (v.paused ? ' PAUSADO' : '') + ' esperas=' + st.cap + ' fila=' + st.capQ + ' heap=' + Math.round(performance.memory.usedJSHeapSize / 1048576);
         }));
         if (i === 8) await page.evaluate(() => { var arts = document.querySelectorAll('article[data-e2e="recommend-list-item-container"]'); [].forEach.call(arts, function (a) { var b = a.getBoundingClientRect(); var v = a.querySelector('video'); if (v && b.top < 540 && b.bottom > 540) v.currentTime += 90; }); });   // salto para fora do que esta guardado
       }
