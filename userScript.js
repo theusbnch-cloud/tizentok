@@ -161,7 +161,7 @@
   if (window.__ttFluido) return;
   window.__ttFluido = true;
 
-  var VERSION = '3.5.5';
+  var VERSION = '3.5.6';
   var T = { s: window.performance.now() };   // marcos da abertura, em ms desde o inicio da navegacao
   // Tela de abertura so ao abrir o app: busca, perfil e recarregar mostram so as bolinhas de carregamento
   var COLD = true;
@@ -1109,6 +1109,7 @@
       '  Troca média: ' + (lastMs.length ? Math.round(sum / lastMs.length) + ' ms (' + lastMs.length + ' trocas)' : '–'),
       '  Ajuste de qualidade (tuneMs): ' + Math.round(tuneMs) + ' ms',
       '',
+      'Canto de cima (textos escondidos): ' + (cornerHid.length ? cornerHid.join(' · ') : 'nenhum'),
       'Erros (' + errors + '):' + (errLog.length ? '\n  ' + errLog.join('\n  ') : ' nenhum')
     ]).concat(prevTrail && prevTrail.length ? ['', 'A sessão anterior fechou sozinha. Últimas ações antes disso:'].concat(prevTrail.slice(-15).map(function (x) { return '  ' + x; })) : [])
       .concat(['', 'Agora: JS ~' + heapMB() + ' MB (aprox.) · ' + vidState() + ' · vídeo guardado ' + (oneVideo ? heldN : 'desligado') + ' · buffer ' + (bufCap ? 'limitado (' + capN + ' esperas)' : 'livre')]);
@@ -2343,6 +2344,37 @@
     if (workN >= 120) { workSum = workSum / 2; workN = 60; }   // media dos ultimos ~minutos
   }
   var loadFallbackDone = false;
+  // Texto solto do TikTok no canto de cima (ex.: sugestao de pesquisa que fica trocando, so com conta): some.
+  // Procura por pontos (barato) e esconde so blocos pequenos de texto que nao sao do modulo nem do video.
+  var cornerHid = [];
+  function cleanCorner() {
+    if (!document.elementsFromPoint) return;
+    for (var x = 30; x <= 690; x += 60) for (var y = 12; y <= 132; y += 24) {
+      var es = document.elementsFromPoint(x, y);
+      for (var i = 0; i < es.length && i < 6; i++) {
+        var e = es[i];
+        if (e === document.body || e === document.documentElement || e.tagName === 'VIDEO' || e.tagName === 'ARTICLE') break;
+        if (e.closest('[id^="ttf-"],[role="dialog"],[aria-modal],[class*="Modal"]') || e.__ttfHid) break;
+        var t = (e.textContent || '').trim();
+        if (!t || t.length > 80) continue;
+        var b = e.getBoundingClientRect();
+        if (b.height > 90 || b.width > 760 || b.bottom > 170) continue;
+        var box = e;                                  // sobe enquanto o bloco continuar pequeno e no canto
+        while (box.parentElement && box.parentElement !== document.body) {
+          var pb = box.parentElement.getBoundingClientRect();
+          if (pb.height > 110 || pb.width > 800 || pb.bottom > 190 || box.parentElement.tagName === 'ARTICLE' || box.parentElement.id === 'column-list-container') break;
+          box = box.parentElement;
+        }
+        if (box.closest('[role="dialog"],[aria-modal],[class*="Modal"],[class*="modal"],[class*="Captcha"],[id*="captcha"],[class*="Login"],[class*="login"],form')) break;
+        box.__ttfHid = true;
+        box.style.setProperty('visibility', 'hidden', 'important');
+        var nm = box.tagName + '.' + String(box.className && box.className.baseVal != null ? box.className.baseVal : box.className).replace(/css-[a-z0-9]+-[a-z0-9]+--/g, '').slice(0, 40);
+        if (cornerHid.length < 6) { cornerHid.push(nm + ' "' + t.slice(0, 24) + '"'); mark('texto do canto escondido: ' + nm); }
+        break;
+      }
+    }
+  }
+
   function work() {
     injectCss();
     applyTheme();
@@ -2409,6 +2441,7 @@
     if (md === 'grid' && beat % 2 === 0) eagerGrid();
     lap('miniaturas');
     if (heldN) releaseCurrent();
+    if ((md === 'feed' || md === 'viewer') && beat % 4 === 3 && !m) cleanCorner();
     if (beat % 2 === 1) keepPlaying();           // a cada 1 s
     if (logicalOn && beat % 4 === 2) logicalTags();   // Chromium 85: folhas novas do TikTok
     if (++beat % 4 === 0) sample();             // a cada 2 s
