@@ -66,11 +66,16 @@ O avatar e as imagens começam a carregar antes de você chegar neles, e a TV j�
 
 Nas TVs com Tizen 6.5 (Chromium 85), o módulo traduz para o navegador antigo as regras de layout novas que o TikTok usa (`inset`, `padding-inline`…): sem isso, a coluna de curtidas caía em cima da descrição e partes da página iam para baixo da barra lateral. Na TV o módulo **não** força o carregamento do próximo vídeo e, com **Um vídeo por vez** ligado, também não deixa o TikTok fazer isso: as TVs Samsung costumam ter um decodificador de vídeo só, e outro vídeo carregando fazia o atual ficar preto, pausar ou recomeçar logo depois de começar. Isso também diminui pela metade o vídeo guardado na memória.
 
+- **Bloquear anúncios:** ligado (padrão). Os posts patrocinados chegam nos dados do feed marcados como anúncio (`isAd`) e são tirados da lista antes de o TikTok montar a tela; se algum escapar, o vídeo com o selo "Patrocinado" é pulado. Publis feitas pelo próprio criador são vídeos normais e continuam aparecendo
 - **Limitar buffer do vídeo:** desligado (padrão desde a 3.5.4). Ligado, o vídeo fica guardado no máximo ~30 s à frente do ponto em que está; vale na próxima abertura. Com as duas opções desligadas o módulo não mexe nos vídeos do TikTok (só na escolha de qualidade, que pode ser **padrão do TikTok**).
 
 Se o app fechar sozinho, na próxima abertura aparece um aviso e o **Diagnóstico** mostra as últimas ações antes da queda (trocas, memória, erros do vídeo). Uma foto dessa tela ajuda a achar a causa.
 
 Às vezes, ~1,5 s depois de uma troca, o TikTok punha o foco no vídeo anterior; o navegador rolava a lista de volta e o vídeo anterior recomeçava ("toca meio segundo, pisca e volta"). Desde a 3.5.5 o módulo bloqueia esse foco fora do vídeo atual.
+
+Na TV (tela 1080p) a qualidade vai até **1080p**: vídeo vertical acima disso é raro no TikTok e as versões maiores só gastam memória e decodificador. **Qualidade → padrão do TikTok** desliga essa escolha. Engasgos de internet baixam a qualidade só até fechar o app; quadros perdidos (decodificador) ficam salvos.
+
+Pré-download dos próximos vídeos: testado e descartado. O registro de rede mostrou que o próprio TikTok já baixa o começo dos ~4 vídeos seguintes; baixar de novo só lia o cache.
 
 As bolinhas de carregamento no vídeo são as do próprio TikTok; as do módulo só aparecem nas telas em que ele não mostra nada (grades). Se a memória do navegador passar de 80% do limite, o módulo recarrega a página na próxima troca de vídeo, antes de a TV congelar (o número do navegador na TV é aproximado e quase não muda; o diário de queda é mais confiável).
 

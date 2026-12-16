@@ -395,6 +395,33 @@ const cases = [
     }
   },
   {
+    name: 's. Ads: feed items marked isAd are removed before TikTok sees the list',
+    async fn() {
+      const env = load('');
+      try {
+        await env.wait(300);
+        const br = () => [{ CodecType: 'h264', BitrateFPS: 30, PlayAddr: { Width: 1080, Height: 1920 } }, { CodecType: 'h264', BitrateFPS: 30, PlayAddr: { Width: 720, Height: 1280 } }];
+        const item = (id, ad) => ({ id: id, isAd: ad, author: { uniqueId: 'a' + id }, video: { bitrateInfo: br() }, desc: 'x'.repeat(700) });
+        const raw = JSON.stringify({ statusCode: 0, itemList: [item('1', false), item('2', true), item('3', false), item('4', true)] });
+        const parsed = env.window.JSON.parse(raw);
+        assert.strictEqual(JSON.stringify(Array.from(parsed.itemList, (i) => i.id)), '["1","3"]', 'ads removed, order kept');
+        assert.strictEqual(env.window.__ttf.state().adsCut, 2, 'counted');
+        env.window.localStorage.setItem('ttf.blockAds', 'false');
+      } finally {
+        env.close();
+      }
+      const env2 = load('', '/foryou', (w) => { w.localStorage.setItem('ttf.blockAds', 'false'); });
+      try {
+        await env2.wait(300);
+        const br = () => [{ CodecType: 'h264', BitrateFPS: 30, PlayAddr: { Width: 1080, Height: 1920 } }, { CodecType: 'h264', BitrateFPS: 30, PlayAddr: { Width: 720, Height: 1280 } }];
+        const raw = JSON.stringify({ itemList: [{ id: '9', isAd: true, author: {}, video: { bitrateInfo: br() }, desc: 'y'.repeat(2100) }] });
+        assert.strictEqual(env2.window.JSON.parse(raw).itemList.length, 1, 'option off: ads kept');
+      } finally {
+        env2.close();
+      }
+    }
+  },
+  {
     name: 'l. Birthday combobox in the login modal: OK opens it, arrows pick an option, Back closes only the list',
     async fn() {
       const html = feedHtml() +

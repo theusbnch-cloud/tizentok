@@ -100,11 +100,22 @@ async function main() {
 
   // Igual ao TizenBrew: avalia o modulo em cada contexto de execucao novo (o script ignora iframes)
   await cdp.send('Runtime.enable');
+  const netLog = [];
+  if (arg('rede-log', false)) {
+    await cdp.send('Network.enable');
+    const reqs = {};
+    cdp.on('Network.requestWillBeSent', (e) => { const u = e.request.url; if (/webapp-prime|mime_type=video/.test(u) && e.type !== 'Preflight') { const fr = e.initiator && e.initiator.stack && e.initiator.stack.callFrames; let who = 'tiktok'; (function chk(st) { for (; st; st = st.parent) for (const f of st.callFrames || []) if (/tiktizen/.test(f.url) || /preFetch/.test(f.functionName)) who = 'MODULO'; })(e.initiator && e.initiator.stack); reqs[e.requestId] = { t: Math.round(e.timestamp * 1000), type: e.type, host: u.split('/')[2], path: u.split('?')[0].slice(-24), range: e.request.headers.Range || e.request.headers.range || '', init: who }; } });
+    cdp.on('Network.responseReceived', (e) => { const r = reqs[e.requestId]; if (r) { r.status = e.response.status; r.cache = (r.cache || '') + (e.response.fromDiskCache ? 'disco' : e.response.fromPrefetchCache ? 'prefetch' : ''); r.cr = e.response.headers['content-range'] || e.response.headers['Content-Range'] || ''; r.cc = (e.response.headers['cache-control'] || e.response.headers['Cache-Control'] || '').slice(0, 40); } });
+    cdp.on('Network.requestServedFromCache', (e) => { const r = reqs[e.requestId]; if (r) r.cache = 'CACHE'; });
+    cdp.on('Network.loadingFailed', (e) => { const r = reqs[e.requestId]; if (r) { r.kb = 'falhou:' + (e.canceled ? 'cancelado' : e.errorText); if (netLog.length < 300) netLog.push(r); delete reqs[e.requestId]; } });
+    cdp.on('Network.loadingFinished', (e) => { const r = reqs[e.requestId]; if (r) { r.kb = Math.round(e.encodedDataLength / 1024); if (netLog.length < 200) netLog.push(r); delete reqs[e.requestId]; } });
+  }
   cdp.on('Runtime.executionContextCreated', (e) => {
     const aux = e.context.auxData || {};
     if (aux.isDefault === false) return;          // mundos isolados do proprio puppeteer
     cdp.send('Runtime.evaluate', { contextId: e.context.id, expression: PAUSE_LOG }).catch(() => {});
     if (arg('ls', '')) cdp.send('Runtime.evaluate', { contextId: e.context.id, expression: String(arg('ls')).split(',').map((kv) => { const [k, v] = kv.split('='); return "try{localStorage.setItem('ttf." + k + "'," + JSON.stringify(v) + ")}catch(e){}"; }).join(';') }).catch(() => {});
+    if (arg('pre', '')) cdp.send('Runtime.evaluate', { contextId: e.context.id, expression: fs.readFileSync(path.resolve(String(arg('pre'))), 'utf8') }).catch(() => {});
     if (!NO_MOD) cdp.send('Runtime.evaluate', { expression: SRC, contextId: e.context.id }).catch(() => {});
     if (arg('troca-detalhe', false)) cdp.send('Runtime.evaluate', { contextId: e.context.id, expression:
       "try{window.__sc=[];var st=function(){return (new Error().stack||'').split('\\n').slice(2,6).map(function(l){return l.replace(/^\\s+at /,'').replace(/https?:[^ )]*\\//,'').slice(0,70)}).join(' < ')};" +
@@ -249,6 +260,7 @@ async function main() {
     await key('down'); const tr = [];
     for (let i = 0; i < 40; i++) {
       await sleep(250);
+      if (arg('volta-forcada', false) && n === 3 && i === 2) await page.evaluate(() => { var l = document.getElementById('column-list-container'); l.scrollTop -= l.clientHeight; });   // simula o TikTok voltando a lista
       const r = await page.evaluate(() => {
         var arts = [].slice.call(document.querySelectorAll('article[data-e2e="recommend-list-item-container"]')), cur = -1;
         arts.forEach(function (a, i) { var b = a.getBoundingClientRect(); if (b.top < 540 && b.bottom > 540) cur = i; });
@@ -690,6 +702,7 @@ async function main() {
   const sw = report.steps.filter((x) => /^baixo-/.test(x.name) && x.extra && !x.extra.modal).map((x) => x.extra.switchMs);
   const fin = await state();
   const lt = await page.evaluate(() => window.__lt || []).catch(() => []);
+  report.netLog = netLog;
   report.summary = {
     aberturaMs: (report.steps[0] && report.steps[0].extra) || null,
     trocaMs: sw, trocaMedia: sw.length ? Math.round(sw.reduce((a, b) => a + b, 0) / sw.length) : null,
