@@ -70,6 +70,8 @@ Nas TVs com Tizen 6.5 (Chromium 85), o módulo traduz para o navegador antigo as
 
 Se o app fechar sozinho, na próxima abertura aparece um aviso e o **Diagnóstico** mostra as últimas ações antes da queda (trocas, memória, erros do vídeo). Uma foto dessa tela ajuda a achar a causa.
 
+Às vezes, ~1,5 s depois de uma troca, o TikTok punha o foco no vídeo anterior; o navegador rolava a lista de volta e o vídeo anterior recomeçava ("toca meio segundo, pisca e volta"). Desde a 3.5.5 o módulo bloqueia esse foco fora do vídeo atual.
+
 As bolinhas de carregamento no vídeo são as do próprio TikTok; as do módulo só aparecem nas telas em que ele não mostra nada (grades). Se a memória do navegador passar de 80% do limite, o módulo recarrega a página na próxima troca de vídeo, antes de a TV congelar (o número do navegador na TV é aproximado e quase não muda; o diário de queda é mais confiável).
 
 Se o vídeo pausar sem você ter pedido, o módulo volta a tocar sozinho (a pausa pelo botão Play continua valendo). Se a TV barrar o som automático, ele toca sem som e avisa. A linha **Pausas retomadas** do painel de desempenho conta quantas vezes isso aconteceu, e a linha **Módulo** mostra quanto o TikTizen gasta da TV por ciclo. O painel de desempenho mostra em **Info do vídeo** quanto tempo o curtir e o avatar levam para aparecer depois que o vídeo começa.

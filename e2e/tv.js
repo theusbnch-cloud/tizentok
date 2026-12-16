@@ -109,7 +109,7 @@ async function main() {
     if (arg('troca-detalhe', false)) cdp.send('Runtime.evaluate', { contextId: e.context.id, expression:
       "try{window.__sc=[];var st=function(){return (new Error().stack||'').split('\\n').slice(2,6).map(function(l){return l.replace(/^\\s+at /,'').replace(/https?:[^ )]*\\//,'').slice(0,70)}).join(' < ')};" +
       "var d=Object.getOwnPropertyDescriptor(Element.prototype,'scrollTop');Object.defineProperty(Element.prototype,'scrollTop',{configurable:true,get:d.get,set:function(v){if(this.id==='column-list-container')window.__sc.push(Math.round(performance.now())+' top='+Math.round(v)+' '+st());return d.set.call(this,v)}});" +
-      "['scrollTo','scrollBy','scrollIntoView'].forEach(function(k){var f=Element.prototype[k];if(f)Element.prototype[k]=function(){var a=this.closest&&this.closest('#column-list-container');if(a||this.id==='column-list-container')window.__sc.push(Math.round(performance.now())+' '+k+' '+(this.tagName)+' '+JSON.stringify(arguments[0]||'').slice(0,40)+' '+st());return f.apply(this,arguments)}})}catch(e){}" }).catch(() => {});
+      "var fo=HTMLElement.prototype.focus;HTMLElement.prototype.focus=function(){var a=this.closest&&this.closest('#column-list-container');if(a)window.__sc.push(Math.round(performance.now())+' focus '+this.tagName+'.'+String(this.className).slice(0,30)+' '+JSON.stringify(arguments[0]||'')+' '+st());return fo.apply(this,arguments)};document.addEventListener('scroll',function(e){var t=e.target;if(t&&t.id==='column-list-container')window.__sc.push(Math.round(performance.now())+' evento-scroll top='+Math.round(t.scrollTop)+' foco='+(document.activeElement&&document.activeElement.tagName))},true);['scrollTo','scrollBy','scrollIntoView'].forEach(function(k){var f=Element.prototype[k];if(f)Element.prototype[k]=function(){var a=this.closest&&this.closest('#column-list-container');if(a||this.id==='column-list-container')window.__sc.push(Math.round(performance.now())+' '+k+' '+(this.tagName)+' '+JSON.stringify(arguments[0]||'').slice(0,40)+' '+st());return f.apply(this,arguments)}})}catch(e){}" }).catch(() => {});
     cdp.send('Runtime.evaluate', { contextId: e.context.id, expression:
       "try{window.__lt=[];new PerformanceObserver(function(l){l.getEntries().forEach(function(x){window.__lt.push(Math.round(x.duration))})}).observe({entryTypes:['longtask']})}catch(e){}" }).catch(() => {});
   });
@@ -253,13 +253,16 @@ async function main() {
         var arts = [].slice.call(document.querySelectorAll('article[data-e2e="recommend-list-item-container"]')), cur = -1;
         arts.forEach(function (a, i) { var b = a.getBoundingClientRect(); if (b.top < 540 && b.bottom > 540) cur = i; });
         var vs = [].map.call(document.querySelectorAll('video'), function (v) { var a = v.closest('article'); return (a ? arts.indexOf(a) : 'x') + ':' + (v.__ttfSrc != null ? 'H' : (v.getAttribute('src') ? 'S' : '-')) + v.readyState + (v.paused ? 'p' : 'P') + Math.round(v.currentTime * 10) / 10; });
-        return cur + ' ' + vs.join(' ');
+        var ca = arts[cur], id = '';
+        if (ca) { var lk = ca.querySelector('a[href*="/video/"]'), au = ca.querySelector('[data-e2e="video-author-uniqueid"],[data-e2e="feed-video-nickname"]'); id = lk ? lk.getAttribute('href').slice(-4) : au ? au.textContent.slice(0, 8) : (ca.querySelector('video') ? 'v' : '?'); }
+        var l = document.getElementById('column-list-container');
+        return cur + ' ' + vs.join(' ') + ' | n=' + arts.length + ' id=' + id + ' top=' + (l ? l.scrollTop : '?');
       });
       if (!tr.length || tr[tr.length - 1].s !== r) tr.push({ t: (i + 1) * 250, s: r });
     }
     const mem = await page.evaluate(() => { var m = performance.memory || {}; var b = 0; [].forEach.call(document.querySelectorAll('video'), function (v) { for (var k = 0; k < v.buffered.length; k++) b += v.buffered.end(k) - v.buffered.start(k); }); return 'MEM heap=' + Math.round((m.usedJSHeapSize || 0) / 1048576) + 'MB videos=' + document.querySelectorAll('video').length + ' buffer=' + b.toFixed(0) + 's'; });
     tr.push({ t: 0, s: mem });
-    const sc = await page.evaluate(() => (window.__sc || []).slice(0, 12));
+    const sc = await page.evaluate(() => (window.__sc || []).slice(0, 40));
     return tr.slice(0, 10).concat(tr.slice(-1)).map((x) => x.t + 'ms ' + x.s).concat(sc.map((x) => 'SCROLL ' + x));
   }); }
   if (arg('rede-lenta', false)) await step('carregando-lento', async () => {   // rede ruim na troca: quem desenha "carregando" na tela

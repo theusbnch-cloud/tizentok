@@ -161,7 +161,7 @@
   if (window.__ttFluido) return;
   window.__ttFluido = true;
 
-  var VERSION = '3.5.4';
+  var VERSION = '3.5.5';
   var T = { s: window.performance.now() };   // marcos da abertura, em ms desde o inicio da navegacao
   // Tela de abertura so ao abrir o app: busca, perfil e recarregar mostram so as bolinhas de carregamento
   var COLD = true;
@@ -626,9 +626,25 @@
     }
   }
 
+  // O TikTok, ~1,5 s depois de uma troca, as vezes poe o foco no video anterior; o navegador rola a lista de volta
+  // e o anterior recomeca ("toca meio segundo, pisca e volta"). Foco no feed: nunca rola; fora do video atual: vai para o atual.
+  var focus0 = HTMLElement.prototype.focus, focusFixes = 0;
+  HTMLElement.prototype.focus = function (opt) {
+    var a = this.closest && this.closest('article[data-e2e="recommend-list-item-container"]');
+    if (!a) return focus0.apply(this, arguments);
+    var cur = currentItem();
+    if (cur && a !== cur) {
+      focusFixes++; mark('foco do TikTok no vídeo anterior bloqueado');
+      var same = this.className && cur.getElementsByClassName(String(this.className).split(' ')[0])[0];
+      if (same && same.focus === HTMLElement.prototype.focus) return focus0.call(same, { preventScroll: true });
+      return;
+    }
+    return focus0.call(this, { preventScroll: true });
+  };
+
   // ---------- troca de video ----------
   var userPaused = false;
-  var watchTimer, waitTimer;
+  var watchTimer, waitTimer, navBtn = load('navBtn', 'off');
 
   function go(dir) {
     if (memHigh) { memHigh = false; toast('Liberando memória da TV…', 3000); setTimeout(function () { location.reload(); }, 300); return; }
@@ -667,7 +683,10 @@
     noteVideoChange();
     ctlFull = false;
     showBar(0);
-    l.scrollTop += delta(item, l);              // salto direto: o TikTok ja deixou o proximo pronto
+    var nb = navBtn === 'on' && Math.abs(delta(item, l)) < l.clientHeight * 1.5 &&
+      $(dir > 0 ? '[data-e2e="feed-navigation-next"],[data-e2e="arrow-down"]' : '[data-e2e="feed-navigation-prev"],[data-e2e="arrow-up"]');
+    if (nb && !nb.disabled) nb.click();          // pelo botao do TikTok: ele mesmo atualiza qual video e o atual
+    else l.scrollTop += delta(item, l);          // salto direto
     slide(l, dir);
     eagerMedia(item);
     clearTimeout(watchTimer);
@@ -1099,7 +1118,7 @@
   window.__ttf = { version: VERSION, diag: function () { try { return diagText(); } catch (e) { return 'erro: ' + e.message; } },
     state: function () { return { mode: mode(), modal: (modal(), modalKind), focus: focusEl ? (focusEl.textContent || focusEl.tagName).slice(0, 40) : '', focusHref: focusEl && focusEl.getAttribute ? focusEl.getAttribute('href') || '' : '',
       targets: (function () { var m = modal(); return m ? modalTargets(m).map(function (e) { return (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 30); }) : []; })(),
-      nav: navOpen(), menu: !!menuEl, ctl: ctlFull, dlg: !!dlgEl, search: !!searchEl, errors: errors, errLog: errLog.slice(), lastMs: lastMs.slice(), infoMs: infoMs.slice(), resumes: resumes, held: heldN, cap: capN, capQ: capQ.length, trail: trail.slice(-6), oneVideo: oneVideo, spaWay: spaWay, load: !!loadEl && loadEl.style.display === 'block', workAvg: workN ? workSum / workN : 0, workMax: workMax, workParts: (function () { var o = {}; for (var k in parts) o[k] = Math.round(parts[k]); return o; })(), T: T }; } };
+      nav: navOpen(), menu: !!menuEl, ctl: ctlFull, dlg: !!dlgEl, search: !!searchEl, errors: errors, errLog: errLog.slice(), lastMs: lastMs.slice(), infoMs: infoMs.slice(), resumes: resumes, focusFixes: focusFixes, held: heldN, cap: capN, capQ: capQ.length, trail: trail.slice(-6), oneVideo: oneVideo, spaWay: spaWay, load: !!loadEl && loadEl.style.display === 'block', workAvg: workN ? workSum / workN : 0, workMax: workMax, workParts: (function () { var o = {}; for (var k in parts) o[k] = Math.round(parts[k]); return o; })(), T: T }; } };
 
   var readEl = null, readBox = null;
   function openRead() {
