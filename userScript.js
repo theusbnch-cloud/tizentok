@@ -161,7 +161,7 @@
   if (window.__ttFluido) return;
   window.__ttFluido = true;
 
-  var VERSION = '3.5.3';
+  var VERSION = '3.5.4';
   var T = { s: window.performance.now() };   // marcos da abertura, em ms desde o inicio da navegacao
   // Tela de abertura so ao abrir o app: busca, perfil e recarregar mostram so as bolinhas de carregamento
   var COLD = true;
@@ -462,6 +462,7 @@
       mark('  ' + ev + ' ' + (a && a === it ? 'atual' : 'outro') + ' rs' + v.readyState);
     }, true);
   });
+  mark('abriu ' + VERSION + ' · um vídeo por vez ' + (load('oneVideo2', false) ? 'ligado' : 'desligado') + ' · buffer ' + (load('bufCap2', false) ? 'limitado' : 'livre') + ' · qualidade ' + load('quality', 'auto'));
   document.addEventListener('visibilitychange', function () { save('clean', document.hidden ? '1' : '0'); });
   window.addEventListener('pagehide', function () { save('clean', '1'); });
   window.addEventListener('beforeunload', function () { save('clean', '1'); });
@@ -478,7 +479,8 @@
   // ---------- buffer do video limitado (TV) ----------
   // O TikTok baixa e guarda o video inteiro adiantado (ja vimos video de 20 min). Na TV a memoria acaba e o app cai.
   // Com isto, guarda no maximo ~30 s a frente do ponto atual; volta a guardar quando sobram ~20 s.
-  var bufCap = load('bufCap', TIZEN), BUF_AHEAD = 30, BUF_RESUME = 20, capQ = [], capN = 0;
+  var bufCap = load('bufCap2', false),   // 3.5.4: desligado; ganchos de midia so com a opcao ligada (ao abrir)
+      BUF_AHEAD = 30, BUF_RESUME = 20, capQ = [], capN = 0;
   var urlMs = {}, SBP = window.SourceBuffer && SourceBuffer.prototype, MSP = window.MediaSource && MediaSource.prototype;
   function attach(v, url) { var ms = urlMs[url]; if (ms) { ms.__ttfV = v; v.__ttfMs = ms; delete urlMs[url]; } }
   function aheadOf(sb) {
@@ -499,7 +501,7 @@
       }
     }
   }
-  if (SBP && MSP && SBP.appendBuffer && window.URL && URL.createObjectURL) {
+  if (bufCap && SBP && MSP && SBP.appendBuffer && window.URL && URL.createObjectURL) {
     var coURL = URL.createObjectURL, addSB = MSP.addSourceBuffer, app0 = SBP.appendBuffer, abort0 = SBP.abort;
     var updDesc = Object.getOwnPropertyDescriptor(SBP, 'updating');
     URL.createObjectURL = function (o) {
@@ -562,7 +564,10 @@
     var it = currentItem(), v = it && $('video', it);
     if (v && release(v) && !userPaused) playIt(v);
   }
-  if (MEDIA && srcDesc && srcDesc.set && play0) {
+  var holdHooks = false;
+  function installHold() {
+    if (holdHooks || !(MEDIA && srcDesc && srcDesc.set && play0)) return;
+    holdHooks = true;
     Object.defineProperty(MEDIA, 'src', {
       configurable: true, enumerable: srcDesc.enumerable,
       get: function () { return this.__ttfSrc != null ? this.__ttfSrc : srcDesc.get.call(this); },
@@ -585,6 +590,7 @@
       return play0.apply(this, arguments);
     };
   }
+  if (oneVideo) installHold();   // desligado: nenhum gancho nos videos do TikTok
   // adianta imagens (avatar/capas) e, fora da TV, o preload do proximo video
   function eagerMedia(cur) {
     var l = getList();
@@ -1155,8 +1161,13 @@
     }, 1],
     [function () { return 'Um vídeo por vez: ' + (oneVideo ? 'ligado' : 'desligado'); }, function () {
       oneVideo = !oneVideo; save('oneVideo2', oneVideo);
+      if (oneVideo) installHold();
       if (!oneVideo) { var vs = $$('video'); for (var i = 0; i < vs.length; i++) release(vs[i]); }
       toast(oneVideo ? 'O próximo vídeo só carrega quando entrar na tela' : 'O TikTok volta a deixar o próximo vídeo pronto', 3000);
+    }, 1],
+    [function () { return 'Limitar buffer do vídeo: ' + (load('bufCap2', false) ? 'ligado' : 'desligado'); }, function () {
+      var on = !load('bufCap2', false); save('bufCap2', on);
+      toast('Vale na próxima vez que abrir o app', 3000);
     }, 1],
     [function () { return 'Animação: ' + animName(); }, function () {
       anim = anim === 'auto' ? 'on' : anim === 'on' ? 'off' : 'auto'; save('anim', anim);

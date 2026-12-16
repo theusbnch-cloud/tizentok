@@ -66,7 +66,7 @@ O avatar e as imagens começam a carregar antes de você chegar neles, e a TV j�
 
 Nas TVs com Tizen 6.5 (Chromium 85), o módulo traduz para o navegador antigo as regras de layout novas que o TikTok usa (`inset`, `padding-inline`…): sem isso, a coluna de curtidas caía em cima da descrição e partes da página iam para baixo da barra lateral. Na TV o módulo **não** força o carregamento do próximo vídeo e, com **Um vídeo por vez** ligado, também não deixa o TikTok fazer isso: as TVs Samsung costumam ter um decodificador de vídeo só, e outro vídeo carregando fazia o atual ficar preto, pausar ou recomeçar logo depois de começar. Isso também diminui pela metade o vídeo guardado na memória.
 
-Na TV o vídeo fica guardado no máximo ~30 s à frente do ponto em que está (o TikTok guardava o vídeo inteiro; um vídeo de 20 minutos enchia a memória da TV). Ao pular para frente, ele busca de novo na hora.
+- **Limitar buffer do vídeo:** desligado (padrão desde a 3.5.4). Ligado, o vídeo fica guardado no máximo ~30 s à frente do ponto em que está; vale na próxima abertura. Com as duas opções desligadas o módulo não mexe nos vídeos do TikTok (só na escolha de qualidade, que pode ser **padrão do TikTok**).
 
 Se o app fechar sozinho, na próxima abertura aparece um aviso e o **Diagnóstico** mostra as últimas ações antes da queda (trocas, memória, erros do vídeo). Uma foto dessa tela ajuda a achar a causa.
 
