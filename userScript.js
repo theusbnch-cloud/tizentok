@@ -123,6 +123,34 @@
     def(Array.prototype, 'at', at);
     def(String.prototype, 'at', function (n) { return at.call(String(this), n); });
     if (window.Int8Array && Object.getPrototypeOf) def(Object.getPrototypeOf(Int8Array.prototype), 'at', at);
+    def(Object, 'hasOwn', function (o, k) { return Object.prototype.hasOwnProperty.call(Object(o), k); });
+    def(window, 'structuredClone', function (val) {
+      var seen = [], clones = [];
+      function clone(x) {
+        if (x === null || typeof x !== 'object') return x;
+        var idx = seen.indexOf(x);
+        if (idx >= 0) return clones[idx];
+        var tag = Object.prototype.toString.call(x);
+        if (tag === '[object Date]') return new Date(x.getTime());
+        if (tag === '[object RegExp]') return new RegExp(x.source, x.flags || ((x.global ? 'g' : '') + (x.ignoreCase ? 'i' : '') + (x.multiline ? 'm' : '')));
+        if (tag === '[object ArrayBuffer]') return x.slice(0);
+        if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(x)) {
+          var buf = x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength);
+          if (tag === '[object DataView]') return new DataView(buf);
+          return new x.constructor(buf);
+        }
+        var isArr = Array.isArray(x) || tag === '[object Array]';
+        var out = isArr ? [] : {};
+        seen.push(x); clones.push(out);
+        if (isArr) {
+          for (var i = 0; i < x.length; i++) out[i] = clone(x[i]);
+        } else {
+          for (var k in x) if (Object.prototype.hasOwnProperty.call(x, k)) out[k] = clone(x[k]);
+        }
+        return out;
+      }
+      return clone(val);
+    });
 
     logicalShim();
     var complexNot = true;
@@ -156,18 +184,29 @@
         }
       };
     }
-    wrap(window.Element && Element.prototype, 'matches');   // o foco das janelas do TikTok usa matches()
+    if (window.Element && Element.prototype) {
+      wrap(Element.prototype, 'matches');   // o foco das janelas do TikTok usa matches()
+      wrap(Element.prototype, 'closest');
+      wrap(Element.prototype, 'querySelector');
+      wrap(Element.prototype, 'querySelectorAll');
+    }
+    if (window.Document && Document.prototype) {
+      wrap(Document.prototype, 'querySelector');
+      wrap(Document.prototype, 'querySelectorAll');
+    }
   }
   if (window.__ttFluido) return;
   window.__ttFluido = true;
 
-  var VERSION = '3.6.0';
+  var VERSION = '3.7.0';
   var T = { s: window.performance.now() };   // marcos da abertura, em ms desde o inicio da navegacao
   // Tela de abertura so ao abrir o app: busca, perfil e recarregar mostram so as bolinhas de carregamento
   var COLD = true;
   try { COLD = !sessionStorage.getItem('ttf.boot'); } catch (e) { /* sem storage */ }
   var HOLD_MS = 600;       // segurar OK abre o menu
   var REPEAT_MS = 140;     // intervalo minimo entre trocas com a seta segurada
+  var SEEK_REPEAT_MS = 200; // evita disparar seek 20x/s (ISF_KEY_REPEAT_RATE=0.05)
+  var LR_REPEAT_MS = 90;
   var SLIDE_MS = 170;
   var SEEK_S = 5;
 
@@ -237,6 +276,7 @@
       'height:100vh!important;margin:0!important;border-radius:0!important;background:#000!important;scroll-behavior:auto!important}' +
     '#column-list-container>article{width:100%!important;height:100vh!important;max-width:none!important;' +
       'margin:0!important;border-radius:0!important}' +
+    '#column-list-container video,#column-list-container [id^="xgwrapper-"],#column-list-container [class*="DivVideoWrapper"],#column-list-container [class*="DivMediaCard"]{border-radius:0!important}' +
     '[data-e2e="anchoring-chrome-host"]{left:0!important;top:0!important;width:100%!important;height:100vh!important}' +
     // efeitos que pesam na GPU da TV. Duracao minima, e nao "none", para os eventos de fim ainda dispararem
     '*,*::before,*::after{transition-duration:.001s!important;transition-delay:0s!important;' +
@@ -426,6 +466,59 @@
   // TVs Samsung costumam ter um decodificador de video so: outro video carregando "rouba" o do atual,
   // que pausa sozinho logo depois de comecar. Na TV nao forca o carregamento dos proximos.
   var TIZEN = /Tizen/i.test(navigator.userAgent || '');
+  // ---------- memoria, CPU e modelo reais da TV (tizen.systeminfo) ----------
+  var sys = { totalMB: 0, availMB: -1, state: '', cpu: -1, model: '', lowRam: false, hooked: false };
+  function readSysMem() {
+    var si = window.tizen && window.tizen.systeminfo;
+    if (!si) return false;
+    try {
+      if (!sys.totalMB && typeof si.getTotalMemory === 'function') {
+        var tot = si.getTotalMemory();
+        if (tot > 0) { sys.totalMB = Math.round(tot / 1048576); sys.lowRam = sys.totalMB <= 2300; }
+      }
+      if (typeof si.getAvailableMemory === 'function') {
+        var av = si.getAvailableMemory();
+        if (av >= 0) sys.availMB = Math.round(av / 1048576);
+      }
+      return sys.totalMB > 0 || sys.availMB >= 0;
+    } catch (e) { return false; }
+  }
+  function initSysInfo() {
+    if (sys.hooked) return;
+    var si = window.tizen && window.tizen.systeminfo;
+    if (!si) return;
+    sys.hooked = true;
+    readSysMem();
+    try {
+      if (typeof si.getCapability === 'function') {
+        var m = si.getCapability('http://tizen.org/system/model_name');
+        if (m) sys.model = String(m);
+      }
+    } catch (e) {}
+    try {
+      if (!sys.model && typeof si.getPropertyValue === 'function') {
+        si.getPropertyValue('BUILD', function (b) { if (b && b.model) sys.model = String(b.model); }, function () {});
+      }
+    } catch (e2) {}
+    try {
+      if (typeof si.addPropertyValueChangeListener === 'function') {
+        si.addPropertyValueChangeListener('MEMORY', function (m) {
+          var st = m && (m.status || m.state) || '';
+          sys.state = String(st);
+          readSysMem();
+          if (sys.state === 'LOW_MEMORY' || sys.state === 'CRITICAL_MEMORY') {
+            if (!memHigh) {
+              memHigh = true;
+              noteErr('RAM TV ' + sys.state + (sys.availMB >= 0 ? ' (' + sys.availMB + ' MB livres)' : ''), 'mem');
+              mark('RAM da TV baixa: ' + sys.state + (sys.availMB >= 0 ? ' ' + sys.availMB + '/' + sys.totalMB + ' MB' : ''));
+            }
+            pauseGhosts();
+          }
+        }, function () {});
+      }
+    } catch (e3) {}
+  }
+  initSysInfo();
   // ---------- diario das ultimas acoes (sobrevive a uma queda do app) ----------
   // Se o app fechar sozinho, na proxima abertura o Diagnostico mostra o que aconteceu logo antes.
   var trail = [], prevTrail = null, trailAt = 0;
@@ -733,7 +826,7 @@
   }
 
   function slide(l, dir) {
-    if (!l.animate || anim === 'off' || (anim === 'auto' && autoOff)) return;
+    if (!l.animate || anim === 'off' || (anim === 'auto' && (autoOff || sys.lowRam))) return;
     var a = l.animate(
       [{ transform: 'translate3d(0,' + (dir * 14) + '%,0)' }, { transform: 'translate3d(0,0,0)' }],
       { duration: SLIDE_MS, easing: 'cubic-bezier(.2,.8,.3,1)' });
@@ -886,6 +979,11 @@
 
   function supports(c) { try { return !!window.MediaSource && MediaSource.isTypeSupported('video/mp4; codecs="' + c + '"'); } catch (e) { return false; } }
   var HEVC = supports('hvc1.1.6.L120.90') || supports('hev1.1.6.L120.90');
+  var AV1 = supports('av01.0.04M.08');
+  var safeCodec = load('safeCodec', TIZEN);
+  function isAv1(b) { return /av0?1|bytevc2/i.test(b.CodecType || ''); }
+  function isHevc(b) { return /265|hvc|hev|bytevc1/i.test(b.CodecType || ''); }
+  function isH264(b) { return /264|avc/i.test(b.CodecType || '') || (!isHevc(b) && !isAv1(b)); }
 
   // Pergunta ao decodificador da TV ate onde ele vai com fluidez: 4K60, senao 1440p60, senao 1080p
   function probeCap() {
@@ -912,9 +1010,23 @@
   function setBr(rec, list) { if (!sameList(rec.v.bitrateInfo, list)) rec.v.bitrateInfo = list; }
   function apply(rec) {
     if (quality === 'site' || !steerOk) { setBr(rec, rec.all); return; }
-    var ok = rec.all.filter(function (b) { return HEVC || !/265|hvc|hev|bytevc1/i.test(b.CodecType || ''); });
+    var ok = rec.all.filter(function (b) { return (HEVC || !isHevc(b)) && (AV1 || !isAv1(b)); });
     if (!ok.length) { setBr(rec, rec.all); return; }
     var lim = quality === 'eco' ? Math.min(720, cap) : cap;
+    if (safeCodec) {
+      var noAv1 = ok.filter(function (b) { return !isAv1(b); });
+      if (noAv1.length) ok = noAv1;
+      ok.sort(function (a, b) { return side(b) - side(a); });
+      var fitS = ok.filter(function (b) { return side(b) <= lim; });
+      if (!fitS.length) fitS = [ok[ok.length - 1]];
+      var best = fitS.filter(function (b) { return side(b) === side(fitS[0]); });
+      var h264 = best.filter(isH264);
+      if (h264.length) best = h264;
+      var fps30 = best.filter(function (b) { return (b.BitrateFPS || 30) <= 35; });
+      if (fps30.length) best = fps30;
+      setBr(rec, best);
+      return;
+    }
     ok.sort(function (a, b) { return side(b) - side(a) || (b.BitrateFPS || 0) - (a.BitrateFPS || 0); });
     var fit = ok.filter(function (b) { return side(b) <= lim; });
     if (!fit.length) fit = [ok[ok.length - 1]];
@@ -994,6 +1106,7 @@
     retune();
   }
   function noteVideoChange() {
+    purgeRefs();
     if (perf.v && !perf.bad && !perf.stalls && !perf.lowered) cleanVideos++;
     perf.bad = 0; perf.stalls = 0; perf.lowered = false; perf.v = null;
     if (cleanVideos < 25) return;
@@ -1013,12 +1126,26 @@
   }
   var memMarkAt = 0;
   function sample() {
+    initSysInfo();
+    readSysMem();
+    if ((perfEl || diagEl) && window.tizen && window.tizen.systeminfo && typeof window.tizen.systeminfo.getPropertyValue === 'function') {
+      try {
+        window.tizen.systeminfo.getPropertyValue('CPU', function (c) { if (c && typeof c.load === 'number') sys.cpu = Math.round(c.load * 100); }, function () {});
+      } catch (eCpu) {}
+    }
     var mi = memInfo();
     if (now() - memMarkAt > 15000) {
       memMarkAt = now();
       var cv0 = currentVideo(), ah = 0;
       if (cv0) { var bb = cv0.buffered; for (var q = 0; q < bb.length; q++) if (bb.start(q) <= cv0.currentTime + 0.5 && bb.end(q) > cv0.currentTime) ah = bb.end(q) - cv0.currentTime; }
-      mark('adiantado ' + Math.round(ah) + ' s · segurados ' + capN + ' · ' + vidState());
+      mark('adiantado ' + Math.round(ah) + ' s · segurados ' + capN + (sys.availMB >= 0 ? ' · RAM ' + sys.availMB + '/' + sys.totalMB + ' MB' : '') + ' · ' + vidState());
+    }
+    var lowLim = sys.totalMB > 0 && sys.totalMB <= 1700 ? 140 : 220;
+    if (sys.availMB >= 0 && sys.availMB < lowLim && !memHigh) {
+      memHigh = true;
+      noteErr('RAM livre ' + sys.availMB + ' de ' + sys.totalMB + ' MB', 'mem');
+      mark('RAM da TV baixa: ' + sys.availMB + '/' + sys.totalMB + ' MB');
+      pauseGhosts();
     }
     if (mi && (mi.used > mi.lim * 0.8 || mi.used > 600) && !memHigh) { memHigh = true; noteErr('memória ' + Math.round(mi.used) + ' de ' + Math.round(mi.lim) + ' MB', 'mem'); }
     var v = document.hidden ? null : currentVideo();
@@ -1056,15 +1183,16 @@
       '\nVídeo: ' + (v && v.videoWidth ? v.videoWidth + '×' + v.videoHeight + ' a ' + (perf.fps || '…') + ' fps' : '–') +
       '\nQuadros perdidos: ' + perf.lost + '%   Travadas: ' + perf.stalls +
       '\nQualidade: ' + QNAMES[quality] + (quality === 'site' ? '' : ', limite ' + cap + 'p') + (steerOk ? '' : ' (desligada por erro)') +
-      '\nH.265 na TV: ' + (HEVC ? 'sim' : 'não') +
+      '\nH.265 na TV: ' + (HEVC ? 'sim' : 'não') + '   Codec seguro: ' + (safeCodec ? 'sim' : 'não') +
       '\nTroca média: ' + (lastMs.length ? Math.round(sum / lastMs.length) + ' ms' : '–') +
       '\nInfo do vídeo (curtir/autor): ' + (infoMs.length ? Math.round(infoSum / infoMs.length) + ' ms' : '–') + ' (últimos ' + infoMs.length + ')' +
-      '\nAnimação: ' + (anim === 'off' || (anim === 'auto' && autoOff) ? 'desligada' : 'ligada') + '   Erros: ' + errors +
+      '\nAnimação: ' + (anim === 'off' || (anim === 'auto' && (autoOff || sys.lowRam)) ? 'desligada' : 'ligada') + '   Erros: ' + errors +
       '\nListas ajustadas: ' + tunedLists + '   Vídeos: ' + records.length +
       '\nPágina: ' + health() +
       '\nAbertura: script ' + ms(T.s) + ' · menu ' + ms(T.n) + ' · lista ' + ms(T.l) + ' · vídeo ' + ms(T.v) +
       '\nAjuste de qualidade: ' + Math.round(tuneMs) + ' ms no total' +
       '\nMódulo: ' + (workN ? (workSum / workN).toFixed(1) : '–') + ' ms por ciclo (máx ' + Math.round(workMax) + ')   Pausas retomadas: ' + resumes +
+      (sys.totalMB > 0 || sys.availMB >= 0 ? '\nRAM da TV: ' + (sys.availMB >= 0 ? sys.availMB : '?') + ' de ' + (sys.totalMB || '?') + ' MB livre' + (sys.cpu >= 0 ? '   CPU: ' + sys.cpu + '%' : '') + (sys.model ? '   Modelo: ' + sys.model : '') : '') +
       (memInfo() ? '\nJS (aprox.): ' + Math.round(memInfo().used) + ' de ' + Math.round(memInfo().lim) + ' MB   Vídeo guardado: ' + (oneVideo ? heldN : 'desligado') : '') +
       '\nNavegador: Chromium ' + chromeVer() + tizenVer();
   }
@@ -1128,7 +1256,7 @@
     var infoSum = infoMs.reduce(function (a, b) { return a + b; }, 0);
     var lines = [
       'TikTizen ' + VERSION + '  ·  Diagnóstico  (▲▼ rolar · OK/Voltar/Vermelho fechar)',
-      'Chrome: ' + ch + '  ·  Tela: ' + window.innerWidth + '×' + window.innerHeight,
+      'Chrome: ' + ch + '  ·  Tela: ' + window.innerWidth + '×' + window.innerHeight + (sys.model ? '  ·  Modelo: ' + sys.model : ''),
       'Caminho: ' + location.pathname + '  ·  Modo: ' + md + '  ·  Modal: ' + (modalKind || '–'),
       '',
       'Seletores principais:',
@@ -1155,14 +1283,14 @@
       'Canto de cima (textos escondidos): ' + (cornerHid.length ? cornerHid.join(' · ') : 'nenhum') + (cornerRules.length ? '  ·  regras: ' + cornerRules.join(', ') : ''),
       'Erros (' + errors + '):' + (errLog.length ? '\n  ' + errLog.join('\n  ') : ' nenhum')
     ]).concat(prevTrail && prevTrail.length ? ['', 'A sessão anterior fechou sozinha. Últimas ações antes disso:'].concat(prevTrail.slice(-15).map(function (x) { return '  ' + x; })) : [])
-      .concat(['', 'Agora: JS ~' + heapMB() + ' MB (aprox.) · ' + vidState() + ' · vídeo guardado ' + (oneVideo ? heldN : 'desligado') + ' · buffer ' + (bufCap ? 'limitado (' + capN + ' esperas)' : 'livre')]);
+      .concat(['', 'Agora: JS ~' + heapMB() + ' MB (aprox.)' + (sys.availMB >= 0 || sys.totalMB ? ' · RAM TV ' + (sys.availMB >= 0 ? sys.availMB : '?') + '/' + (sys.totalMB || '?') + ' MB' : '') + ' · codec seguro ' + (safeCodec ? 'sim' : 'não') + ' · ' + vidState() + ' · vídeo guardado ' + (oneVideo ? heldN : 'desligado') + ' · buffer ' + (bufCap ? 'limitado (' + capN + ' esperas)' : 'livre')]);
     return lines.join('\n');
   }
   // leitura para o simulador de TV (e2e/): estado em texto, sem efeito na pagina
   window.__ttf = { version: VERSION, diag: function () { try { return diagText(); } catch (e) { return 'erro: ' + e.message; } },
     state: function () { return { mode: mode(), modal: (modal(), modalKind), focus: focusEl ? (focusEl.textContent || focusEl.tagName).slice(0, 40) : '', focusHref: focusEl && focusEl.getAttribute ? focusEl.getAttribute('href') || '' : '',
       targets: (function () { var m = modal(); return m ? modalTargets(m).map(function (e) { return (e.textContent || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 30); }) : []; })(),
-      nav: navOpen(), menu: !!menuEl, ctl: ctlFull, dlg: !!dlgEl, search: !!searchEl, errors: errors, errLog: errLog.slice(), lastMs: lastMs.slice(), infoMs: infoMs.slice(), resumes: resumes, focusFixes: focusFixes, backFixes: backFixes, adsCut: adsCut, adsSkipped: adsSkipped, feedIds: feedIds.length, held: heldN, cap: capN, capQ: capQ.length, trail: trail.slice(-6), oneVideo: oneVideo, spaWay: spaWay, load: !!loadEl && loadEl.style.display === 'block', workAvg: workN ? workSum / workN : 0, workMax: workMax, workParts: (function () { var o = {}; for (var k in parts) o[k] = Math.round(parts[k]); return o; })(), T: T }; } };
+      nav: navOpen(), menu: !!menuEl, ctl: ctlFull, dlg: !!dlgEl, search: !!searchEl, errors: errors, errLog: errLog.slice(), lastMs: lastMs.slice(), infoMs: infoMs.slice(), resumes: resumes, focusFixes: focusFixes, backFixes: backFixes, adsCut: adsCut, adsSkipped: adsSkipped, feedIds: feedIds.length, held: heldN, cap: capN, capQ: capQ.length, trail: trail.slice(-6), oneVideo: oneVideo, spaWay: spaWay, load: !!loadEl && loadEl.style.display === 'block', memHigh: memHigh, safeCodec: safeCodec, sysMem: sys.totalMB ? sys.availMB + '/' + sys.totalMB : '', tvModel: sys.model, workAvg: workN ? workSum / workN : 0, workMax: workMax, workParts: (function () { var o = {}; for (var k in parts) o[k] = Math.round(parts[k]); return o; })(), T: T }; } };
 
   var readEl = null, readBox = null;
   function openRead() {
@@ -1204,7 +1332,7 @@
   // ---------- menu (segurar OK) ----------
   var menuEl = null, menuPos = 0;
   // [rotulo (texto ou funcao), acao, continua aberto depois da acao]
-  function animName() { return anim === 'auto' ? 'automática (' + (autoOff ? 'desligada' : 'ligada') + ')' : anim === 'on' ? 'ligada' : 'desligada'; }
+  function animName() { return anim === 'auto' ? 'automática (' + (autoOff || sys.lowRam ? 'desligada' : 'ligada') + ')' : anim === 'on' ? 'ligada' : 'desligada'; }
   var MENU = [
     ['♥  Curtir', like],
     ['Ver perfil do autor', openAuthor],
@@ -1247,6 +1375,11 @@
       probeCap();
       retune();
       toast('Vale a partir dos próximos vídeos', 2500);
+    }, 1],
+    [function () { return 'Codec seguro (H.264 30p): ' + (safeCodec ? 'ligado' : 'desligado'); }, function () {
+      safeCodec = !safeCodec; save('safeCodec', safeCodec);
+      retune(true);
+      toast(safeCodec ? 'Preferindo H.264 até 30 fps (menos conflito na TV)' : 'Qualquer codec e fps suportados pela TV', 3000);
     }, 1],
     [function () { return 'Barra no vídeo: ' + (feedRail ? 'visível' : 'escondida'); }, function () {
       feedRail = !feedRail; save('feedRail', feedRail); rootAttrs(); realign();
@@ -1474,13 +1607,30 @@
     if (played.indexOf(v) < 0) { played.push(v); if (played.length > 6) played.shift(); }
     var p = v.play(); if (p && p.catch) p.catch(function () {});
   }
+  function purgeVideo(v) {
+    if (!v || alive(v)) return;
+    try { v.pause(); } catch (e) {}
+    try { v.removeAttribute('src'); if (typeof v.load === 'function') v.load(); } catch (e2) {}
+  }
+  function purgeRefs() {
+    if (lastDurV && !alive(lastDurV)) lastDurV = null;
+    if (loopV && !alive(loopV)) loopV = null;
+    if (resumeV && !alive(resumeV)) resumeV = null;
+    if (lastMuteV && !alive(lastMuteV)) lastMuteV = null;
+    if (lastInfoVideo && !alive(lastInfoVideo)) lastInfoVideo = null;
+    if (perf.v && !alive(perf.v)) perf.v = null;
+    if (hiddenPaused && !alive(hiddenPaused)) hiddenPaused = null;
+  }
   function pauseGhosts() {
     for (var i = played.length - 1; i >= 0; i--) {
       var x = played[i];
       if (alive(x)) continue;
-      if (!x.paused) { try { x.pause(); } catch (e) { /* segue */ } mark('vídeo fora da página pausado'); }
+      var had = !x.paused || !!x.getAttribute('src');
+      purgeVideo(x);
+      if (had) mark('vídeo fora da página liberado');
       played.splice(i, 1);
     }
+    purgeRefs();
   }
   function runSearch(q) {
     q = String(q || '').replace(/\s+/g, ' ').trim();
@@ -2202,10 +2352,10 @@
   // ---------- teclas ----------
   var KEYS = {
     38: 'up', 40: 'down', 37: 'left', 39: 'right', 13: 'ok', 10009: 'back', 27: 'back',
-    427: 'prev', 428: 'next', 10232: 'prev', 10233: 'next', 412: 'rew', 417: 'ff',
+    427: 'prev', 428: 'next', 10232: 'prev', 10233: 'next', 412: 'rew', 417: 'ff', 413: 'stop',
     10252: 'play', 415: 'resume', 19: 'pause', 403: 'info', 404: 'like', 405: 'find', 406: 'menu'
   };
-  var lastGo = 0, okDown = false, okTimer = null, okLast = 0;
+  var lastGo = 0, lastSeek = 0, lastLR = 0, okDown = false, okTimer = null, okLast = 0;
 
   function handle(name) {
     try { return route(name); } catch (e) { noteErr(e, 'route'); return true; }   // um erro nunca derruba o controle
@@ -2255,7 +2405,7 @@
       case 'ok': openCtl(); break;
       case 'play': togglePlay(); break;
       case 'resume': togglePlay(true); break;
-      case 'pause': togglePlay(false); break;
+      case 'pause': case 'stop': togglePlay(false); break;
       case 'like': like(); break;
       case 'info': info(); break;
       case 'back':                              // sobe um nivel: tela anterior ou barra lateral
@@ -2319,7 +2469,15 @@
     if (/^(up|down|next|prev)$/.test(name)) {
       if (e.repeat && now() - lastGo < REPEAT_MS) return;
       lastGo = now();
-    } else if (e.repeat && !/^(left|right|rew|ff)$/.test(name)) return;
+    } else if (/^(rew|ff)$/.test(name)) {
+      if (e.repeat && now() - lastSeek < SEEK_REPEAT_MS) return;
+      lastSeek = now();
+    } else if (name === 'left' || name === 'right') {
+      var feedSeek = name === 'right' && !dlgEl && !diagEl && !readEl && !menuEl && !searchEl && !navOpen() && !ctlFull && !modal() && (mode() === 'feed' || mode() === 'viewer');
+      var gapLR = feedSeek ? SEEK_REPEAT_MS : LR_REPEAT_MS;
+      if (e.repeat && now() - lastLR < gapLR) return;
+      lastLR = now();
+    } else if (e.repeat) return;
     handle(name);
   }, true);
 
@@ -2651,8 +2809,15 @@
   // fora da tela, o decodificador fica livre
   var hiddenPaused = null;
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { var v = currentVideo(); if (v && !v.paused) { v.pause(); hiddenPaused = v; } }
-    else if (hiddenPaused) { if (alive(hiddenPaused)) playIt(hiddenPaused); hiddenPaused = null; }
+    if (document.hidden) {
+      var cv = currentVideo();
+      if (cv && !cv.paused) hiddenPaused = cv;
+      var vs = document.getElementsByTagName('video');
+      for (var i = 0; i < vs.length; i++) if (!vs[i].paused) { try { vs[i].pause(); } catch (e) {} }
+    } else if (hiddenPaused) {
+      if (alive(hiddenPaused) && !userPaused) playIt(hiddenPaused);
+      hiddenPaused = null;
+    }
   });
   // Mede quanto tempo apos o video tocar os controles (curtir/autor) aparecem
   var infoMs = [], lastInfoVideo = null, infoTimer = null;

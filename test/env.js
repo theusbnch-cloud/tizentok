@@ -30,6 +30,8 @@ const KEY_NAMES = {
   404: 'ColorF1Green',
   405: 'ColorF2Yellow',
   406: 'ColorF3Blue',
+  413: 'MediaStop',
+  417: 'MediaFastForward',
   10009: 'XF86Back'
 };
 
@@ -88,6 +90,7 @@ function patchDom(window) {
       return Promise.resolve();
     };
     window.HTMLMediaElement.prototype.pause = function () {};
+    window.HTMLMediaElement.prototype.load = function () {};
   }
 
   Object.defineProperty(window.navigator, 'mediaCapabilities', {

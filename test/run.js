@@ -530,6 +530,162 @@ const cases = [
         env.close();
       }
     }
+  },
+  {
+    name: 't. Safe codec: prefers H.264 30fps and avoids AV1/HEVC/60fps when enabled',
+    async fn() {
+      const makePayload = () => JSON.stringify({
+        pad: 'x'.repeat(2100),
+        item: {
+          video: {
+            bitrateInfo: [
+              { CodecType: 'bytevc2', BitrateFPS: 30, PlayAddr: { Width: 1080, Height: 1920 } },
+              { CodecType: 'bytevc1', BitrateFPS: 60, PlayAddr: { Width: 1080, Height: 1920 } },
+              { CodecType: 'h264', BitrateFPS: 60, PlayAddr: { Width: 1080, Height: 1920 } },
+              { CodecType: 'h264', BitrateFPS: 30, PlayAddr: { Width: 1080, Height: 1920 } }
+            ]
+          }
+        }
+      });
+      const env1 = load('', '/foryou', (w) => {
+        w.localStorage.setItem('ttf.safeCodec', 'true');
+        w.localStorage.setItem('ttf.cap', '1080');
+      });
+      try {
+        await env1.wait(200);
+        const list = env1.window.JSON.parse(makePayload()).item.video.bitrateInfo;
+        assert.strictEqual(list.length, 1, 'safe codec should keep only one matching entry');
+        assert.strictEqual(list[0].CodecType, 'h264', 'safe codec should prefer h264');
+        assert.strictEqual(list[0].BitrateFPS, 30, 'safe codec should prefer 30fps');
+      } finally {
+        env1.close();
+      }
+      const env2 = load('', '/foryou', (w) => {
+        w.localStorage.setItem('ttf.safeCodec', 'false');
+        w.localStorage.setItem('ttf.cap', '1080');
+      });
+      try {
+        await env2.wait(200);
+        const list = env2.window.JSON.parse(makePayload()).item.video.bitrateInfo;
+        assert.ok(list.some((b) => b.BitrateFPS === 60), 'safe codec off should allow 60fps/HEVC entries');
+      } finally {
+        env2.close();
+      }
+    }
+  },
+  {
+    name: 'u. Real TV memory: tizen.systeminfo populates diag() and triggers memHigh on LOW_MEMORY',
+    async fn() {
+      let memCb = null;
+      const env = load(feedHtml(), '/foryou', (w) => {
+        w.tizen = {
+          systeminfo: {
+            getTotalMemory: () => 1536 * 1048576,
+            getAvailableMemory: () => 120 * 1048576,
+            getCapability: (k) => (k === 'http://tizen.org/system/model_name' ? 'QN50Q60TAGXZD' : ''),
+            addPropertyValueChangeListener: (prop, cb) => { if (prop === 'MEMORY') memCb = cb; }
+          }
+        };
+      });
+      try {
+        await env.wait(200);
+        const d = env.window.__ttf.diag();
+        assert.ok(d.indexOf('QN50Q60TAGXZD') >= 0, 'diag should include TV model: ' + d);
+        assert.ok(d.indexOf('120/1536 MB') >= 0, 'diag should include real TV RAM: ' + d);
+        assert.strictEqual(typeof memCb, 'function', 'MEMORY listener should be registered');
+        memCb({ status: 'LOW_MEMORY' });
+        assert.strictEqual(env.window.__ttf.state().memHigh, true, 'LOW_MEMORY should set memHigh');
+      } finally {
+        env.close();
+      }
+    }
+  },
+  {
+    name: 'v. Video cleanup: detached played video is purged and visibilitychange pauses all videos',
+    async fn() {
+      const env = load(feedHtml(), '/foryou');
+      try {
+        await env.wait(200);
+        const d = env.document;
+        const vs = d.querySelectorAll('#column-list-container article video');
+        const v1 = vs[0], v2 = vs[1];
+        let v1Paused = false, v1Loaded = false, v2Paused = false;
+        Object.defineProperty(v1, 'paused', { get: () => true, configurable: true });
+        v1.setAttribute('src', 'blob:https://www.tiktok.com/test1');
+        v1.pause = () => { v1Paused = true; };
+        v1.load = () => { v1Loaded = true; };
+        env.key(415); // MediaPlay -> playIt(v1) tracks v1 in played[]
+        v1.parentNode.removeChild(v1);
+        await env.wait(1200);
+        assert.strictEqual(v1Paused, true, 'detached video should be paused');
+        assert.strictEqual(v1.getAttribute('src'), null, 'detached video src should be removed');
+        assert.strictEqual(v1Loaded, true, 'detached video load() should be called');
+
+        Object.defineProperty(v2, 'paused', { get: () => false, configurable: true });
+        v2.pause = () => { v2Paused = true; };
+        Object.defineProperty(d, 'hidden', { get: () => true, configurable: true });
+        d.dispatchEvent(new env.window.Event('visibilitychange'));
+        assert.strictEqual(v2Paused, true, 'visibilitychange hidden should pause all videos');
+      } finally {
+        env.close();
+      }
+    }
+  },
+  {
+    name: 'w. Remote: seek repeat throttle and MediaStop (413)',
+    async fn() {
+      const env = load(feedHtml(), '/foryou');
+      try {
+        await env.wait(200);
+        const v = env.document.querySelector('#column-list-container article video');
+        let ct = 10, stopPaused = false;
+        Object.defineProperty(v, 'duration', { get: () => 120, configurable: true });
+        Object.defineProperty(v, 'currentTime', { get: () => ct, set: (x) => { ct = x; }, configurable: true });
+        Object.defineProperty(v, 'paused', { get: () => false, configurable: true });
+        v.pause = () => { stopPaused = true; };
+        const sendRepeatRight = () => {
+          const ev = new env.window.KeyboardEvent('keydown', { keyCode: 39, which: 39, key: 'ArrowRight', repeat: true, bubbles: true, cancelable: true });
+          if (ev.keyCode !== 39) Object.defineProperty(ev, 'keyCode', { get: () => 39, configurable: true });
+          if (ev.which !== 39) Object.defineProperty(ev, 'which', { get: () => 39, configurable: true });
+          env.document.dispatchEvent(ev);
+        };
+        sendRepeatRight();
+        sendRepeatRight();
+        assert.strictEqual(ct, 15, 'back-to-back repeat ArrowRight should seek only once (+5s), got ' + ct);
+        env.key(413); // MediaStop
+        assert.strictEqual(stopPaused, true, 'MediaStop (413) should pause the video');
+      } finally {
+        env.close();
+      }
+    }
+  },
+  {
+    name: 'x. compat() polyfills: Object.hasOwn and structuredClone',
+    async fn() {
+      const env = load('', '/foryou', (w) => {
+        try { delete w.Object.hasOwn; } catch (_) {}
+        try { delete w.structuredClone; } catch (_) {}
+      });
+      try {
+        const w = env.window;
+        assert.strictEqual(typeof w.Object.hasOwn, 'function', 'Object.hasOwn should exist');
+        assert.strictEqual(w.Object.hasOwn({ a: 1 }, 'a'), true, 'own property should return true');
+        assert.strictEqual(w.Object.hasOwn({}, 'toString'), false, 'inherited property should return false');
+        assert.strictEqual(typeof w.structuredClone, 'function', 'structuredClone should exist');
+        const orig = { a: [1, { b: new w.Date(1000) }], r: /x/i };
+        orig.self = orig;
+        const copy = w.structuredClone(orig);
+        assert.notStrictEqual(copy, orig, 'clone root should be a new object');
+        assert.notStrictEqual(copy.a, orig.a, 'clone array should be a new array');
+        assert.notStrictEqual(copy.a[1].b, orig.a[1].b, 'clone Date should be a new Date');
+        assert.strictEqual(copy.a[1].b.getTime(), 1000, 'clone Date value should match');
+        assert.strictEqual(copy.r.source, 'x', 'clone RegExp source should match');
+        assert.strictEqual(copy.r.ignoreCase, true, 'clone RegExp flags should match');
+        assert.strictEqual(copy.self, copy, 'clone should preserve circular reference');
+      } finally {
+        env.close();
+      }
+    }
   }
 ];
 

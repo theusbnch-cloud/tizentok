@@ -18,7 +18,7 @@ A navegação segue o modelo dos apps de TV: barra lateral à esquerda, conteúd
 | Qualquer lugar | Segurar OK ou Azul | Opções |
 | Qualquer lugar | Amarelo | Pesquisar (teclado na tela; OK no campo abre o teclado da TV) |
 | Qualquer lugar | Vermelho / Verde | Desempenho / curtir |
-| Qualquer lugar | CH + / −, ⏯ ▶ ⏸, ⏩ ⏪ | Trocar vídeo, tocar/pausar, avançar/voltar |
+| Qualquer lugar | CH + / −, ⏯ ▶ ⏸ ⏹, ⏩ ⏪ | Trocar vídeo, tocar/pausar/parar, avançar/voltar (com controle de repetição) |
 
 Diferença proposital em relação aos apps de vídeo: ▲ / ▼ trocam de vídeo mesmo com os controles abertos, porque é o gesto principal do TikTok.
 
@@ -39,6 +39,7 @@ Obs.: a opção `evaluateScriptOnDocumentStart` do TizenBrew não é usada de pr
 - **Um vídeo por vez:** desligado (padrão desde a 3.5.3: numa Q60T o app caiu bem na hora em que o vídeo guardado era liberado). O TikTok deixa o próximo vídeo já carregado e decodificado; na TV, que tem um decodificador só, isso fazia o vídeo da tela ficar preto, parar ou recomeçar do início. Ligado, o próximo só recebe o vídeo quando você aperta ▼ (a troca espera no máximo 0,6 s ele ficar pronto)
 - **Animação:** automática (desliga sozinha se a TV não der conta), ligada ou desligada
 - **Qualidade:** automática, economia ou padrão do TikTok
+- **Codec seguro (H.264 30p):** ligado por padrão na TV. Prefere H.264 até 30 fps e evita AV1/HEVC/60 fps quando há alternativa, reduzindo conflitos no decodificador de hardware e nos clusters de memória das TVs Samsung
 - **Barra no vídeo:** visível ou escondida
 - **Desempenho:** abre/fecha o painel
 - **Diagnóstico:** tela com tudo o que o módulo procura na página (✓ achou / ✗ não achou), tempos e últimos erros. Se algo quebrar, uma foto dessa tela basta para corrigir
@@ -77,7 +78,9 @@ Na TV (tela 1080p) a qualidade vai até **1080p**: vídeo vertical acima disso �
 
 Pré-download dos próximos vídeos: testado e descartado. O registro de rede mostrou que o próprio TikTok já baixa o começo dos ~4 vídeos seguintes; baixar de novo só lia o cache.
 
-As bolinhas de carregamento no vídeo são as do próprio TikTok; as do módulo só aparecem nas telas em que ele não mostra nada (grades). Se a memória do navegador passar de 80% do limite, o módulo recarrega a página na próxima troca de vídeo, antes de a TV congelar (o número do navegador na TV é aproximado e quase não muda; o diário de queda é mais confiável).
+As bolinhas de carregamento no vídeo são as do próprio TikTok; as do módulo só aparecem nas telas em que ele não mostra nada (grades). Quando disponível, o módulo lê a memória livre real da TV, o modelo e alertas de pouca memória via `tizen.systeminfo` (com fallback para `performance.memory`): perto do limite do sistema ele recarrega a página na próxima troca de vídeo, antes de o `resourced` encerrar o app em silêncio. Vídeos já removidos da página têm `src` limpo e `load()` chamado para liberar o decodificador nativo imediatamente, e ao sair para segundo plano todos os vídeos são pausados. Na TV o módulo também força `border-radius: 0` nos contêineres do vídeo para preservar o *video hole* do decodificador.
+
+Em `compat()`, além de `.at()` e da tradução de CSS lógico no Chromium 85 (Tizen 6.5), o módulo fornece polyfills condicionais de `Object.hasOwn` e `structuredClone` (ausentes no Tizen 6.5/7) e estende a simplificação de `:not(...)` composto para `closest`, `querySelector` e `querySelectorAll`.
 
 Se o vídeo pausar sem você ter pedido, o módulo volta a tocar sozinho (a pausa pelo botão Play continua valendo). Se a TV barrar o som automático, ele toca sem som e avisa. A linha **Pausas retomadas** do painel de desempenho conta quantas vezes isso aconteceu, e a linha **Módulo** mostra quanto o TikTizen gasta da TV por ciclo. O painel de desempenho mostra em **Info do vídeo** quanto tempo o curtir e o avatar levam para aparecer depois que o vídeo começa.
 

@@ -1,4 +1,4 @@
-// Janela de "TV" para o simulador: Electron 15 = Chromium 94 com H.264/AAC, como o navegador do Tizen 7
+// Janela de "TV" para o simulador: Electron 10 = Chromium 85 com H.264/AAC, como o navegador do Tizen 6.5
 const { app, BrowserWindow } = require('electron');
 app.commandLine.appendSwitch('autoplay-policy', process.env.TTF_AUTOPLAY || 'no-user-gesture-required');
 app.commandLine.appendSwitch('remote-debugging-port', process.env.TTF_PORT || '9333');
